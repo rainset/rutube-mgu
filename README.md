@@ -8,7 +8,7 @@
 
 | Где доступна сборка | RuTube | RuTube service |
 | --- | --- | --- |
-| [MGU Store через GitHub Releases](https://github.com/rainset/rutube-mgu/releases/tag/catalog) | 0.2.1 | 0.2.0 |
+| [MGU Store через GitHub Releases](https://github.com/rainset/rutube-mgu/releases/tag/catalog) | 0.2.2 | 0.2.1 |
 | [Исходники в main](RUTUBE.md) | 0.2.2 | 0.2.1 |
 
 В 0.2.2 при переподключении службы сохраняется открытый раздел. Сервис 0.2.1 пропускает начальную вставку в записи, если её границы явно отмечены в плейлисте.
