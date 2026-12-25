@@ -117,7 +117,9 @@ mgu.run({
             }
             if ((mode === 'home' || mode === 'catalog') && model.connected) {
                 const f = model.feeds.home;
-                if (!f || f.error || !f.items.length || Date.now() - f.t > 300000) model.feed('home');
+                // Разделы приходят с главной. При неполном ответе повторный вход должен обновить меню.
+                const missingMenu = mode === 'catalog' && (!model.menu || !model.menu.length);
+                if (!f || f.error || missingMenu || !f.items.length || Date.now() - f.t > 300000) model.feed('home');
             }
         };
         const backKey = {};                              // page -> the tile the controller was on when it was left
@@ -170,14 +172,14 @@ mgu.run({
         const flash = (text) => { note = { text, until: Date.now() + 4000 }; dirty = true; };
         let toResults = false, searchLanding = true;
         const page = require('./search')({ settings, legacy: path.join(ctx.dataDir, 'recent.json'), model, t: translate, whole, message,
-            moving: () => noVideo(), type: () => typeSearch(true), run: (q) => search(q),
+            moving: () => noVideo(), type: typeSearch, run: (q) => search(q),
             changed: () => { showSlots(); vs('results').sy = 0; dirty = true; if (ctx.focus) ctx.focus('r:0:::type'); } });
         function openSearch() {
             searchLanding = true;
             toResults = false;
             vs('results').sy = 0;
+            dirty = true;
             show('results');
-            if (!page.list().length) typeSearch(true);
         }
         let suggestions = SUGGEST.map(translate);
         const slots = () => { const recent = page.list(); return recent.concat(suggestions.filter((s) => recent.indexOf(s) < 0)).slice(0, SLOTS.length); };
@@ -197,22 +199,21 @@ mgu.run({
             return true;
         }
         // Ввод с клавиатуры доступен только на стоянке.
-        // (an error or why not in its info line), or the Search page (left without a search: back on the page)
-        function typeSearch(fromPage) {
+        function typeSearch() {
             if (noVideo()) {
-                if (fromPage) flash(translate('Typing works only while parked'));
-                else ui.text('MAIN_INFO', translate('Typing works only while parked'), 0, 'Text', { literal: true });
+                flash(translate('Typing works only while parked'));
                 return Promise.resolve();
             }
             return spell(ctx.app, 'RUTUBE')
-                .then((t) => { if (!search(t) && fromPage) ui.open('VIEW'); })
+                .then((t) => { if (!search(t)) ui.open('VIEW'); })
                 .catch((e) => {
                     const why = translate('The keyboard did not open: ') + (e.message || e);
                     log.warn('speller: ' + (e.message || e));
-                    if (fromPage) { flash(why); ui.open('VIEW'); } else ui.text('MAIN_INFO', why, 0, 'Text', { literal: true });
+                    flash(why);
+                    ui.open('VIEW');
                 });
         }
-        ui.onClick('BTN_SEARCH', () => typeSearch(false));
+        ui.onClick('BTN_SEARCH', () => { openSearch(); ui.open('VIEW'); });
         SLOTS.forEach((b, i) => ui.onClick(b, () => search(slots()[i])));
         ui.onClick('BTN_NOW', () => { show('player'); ui.open('VIEW'); });
         ui.onClick('BTN_CLOSE', () => { closeVideo(); info(); });
@@ -389,7 +390,7 @@ mgu.run({
         ui.onClick('BTN_FF', () => model.skip(10000));
         ui.onClick('BTN_LIST', () => show(mode === 'player' ? browse : 'player'));
         if (ctx.onTab) ctx.onTab((i) => { if (i === 1) openSearch(); else if (i === 0) show('home'); });
-        ui.onClick('BTN_FIND', () => ui.open('MAIN'));
+        ui.onClick('BTN_FIND', openSearch);
         // where the kit runs the screen: no bar at all (the rail and the player's overlay do its jobs), so the
         // pages reach the screen's bottom; the HMI's own screen keeps all five
         if (ctx.hideButton) ['BTN_PLAY', 'BTN_RW', 'BTN_FF', 'BTN_LIST', 'BTN_FIND'].forEach((b) => ctx.hideButton(b, true));

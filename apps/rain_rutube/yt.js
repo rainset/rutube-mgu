@@ -266,7 +266,7 @@ class Model {
         } else if (m.ev === 'feed') {
             if (FEEDS.indexOf(m.which) < 0) return;
             if (m.which === 'section' && m.section !== this.section) return;
-            if (m.which === 'home' && Array.isArray(m.menu)) this.menu = m.menu;
+            if (m.which === 'home' && Array.isArray(m.menu) && m.menu.length) this.menu = m.menu;
             const f = this.feeds[m.which] = this.feeds[m.which] || { items: [] };
             f.loading = m.partial === true;                                           // a playlist feed's first page
             f.rest = f.loading; if (f.loading) f.t = Date.now();
