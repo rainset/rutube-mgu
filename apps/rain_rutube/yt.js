@@ -1,6 +1,6 @@
 'use strict';
 /**
- * yt.js - RideTube's link to the car daemon rain-rutube-d (ytd.js) and its playback state.
+ * yt.js - RuTube's link to the car daemon rain-rutube-d (ytd.js) and its playback state.
  *
  *   Ctl    the control socket /run/rain-rutube-d/ctl.sock: JSON lines, reconnects every 2 s.
  *          App -> daemon: search{q} thumb{id} play{id,rect:"WxH",fill,noUpscale} pause resume seek{ms} stop quality{quality} fill{on} video{on} status
@@ -384,7 +384,7 @@ class Model {
     /** a search with no answer after ms: an error, never a screen waiting for ever */
     checkSearch(now, ms) {
         if (!this.searching || now - this.searchT < ms) return false;
-        this.searching = false; this.searchError = 'No answer from the RideTube service';
+        this.searching = false; this.searchError = 'No answer from the RuTube service';
         this._changed();
         return true;
     }
@@ -394,7 +394,7 @@ class Model {
         this.q = q; this.searching = true; this.searchError = null; this.searchT = Date.now();
         this._changed();
         if (this.send({ cmd: 'search', q })) return true;
-        this.searching = false; this.searchError = 'The RideTube service (rain-rutube-d) is not running';
+        this.searching = false; this.searchError = 'The RuTube service (rain-rutube-d) is not running';
         return false;
     }
     /** it: the tile tapped ({title, channel}), else the lists' item: shown until the daemon says its own title */
@@ -450,14 +450,14 @@ class Model {
         f.loading = true; f.error = null; f.t = Date.now(); f.rest = false;
         this._changed();
         if (this.send({ cmd: 'feed', which, section })) return true;
-        f.loading = false; f.error = 'The RideTube service (rain-rutube-d) is not running';
+        f.loading = false; f.error = 'The RuTube service (rain-rutube-d) is not running';
         return false;
     }
     /** a feed with no answer after ms: an error, as for searches */
     checkFeeds(now, ms) {
         let any = false;
         FEEDS.map((w) => this.feeds[w]).concat([this.chans, this.chan, this.pls, this.plist, this.related, this.health])
-            .forEach((f) => { if (f && f.loading && now - f.t >= (f === this.health ? HEALTH_MS : f.rest ? ms * 6 : ms)) { f.loading = false; f.error = 'No answer from the RideTube service'; any = true; } });
+            .forEach((f) => { if (f && f.loading && now - f.t >= (f === this.health ? HEALTH_MS : f.rest ? ms * 6 : ms)) { f.loading = false; f.error = 'No answer from the RuTube service'; any = true; } });
         if (any) this._changed();
         return any;
     }
@@ -477,7 +477,7 @@ class Model {
         c.loading = true; c.error = null; c.t = Date.now();
         this._changed();
         if (this.send({ cmd: 'channels' })) return true;
-        c.loading = false; c.error = 'The RideTube service (rain-rutube-d) is not running';
+        c.loading = false; c.error = 'The RuTube service (rain-rutube-d) is not running';
         return false;
     }
     /** the channels whose name starts with q (one letter or digit), else holds q (also the @handle); case and accents aside */
@@ -496,7 +496,7 @@ class Model {
         c.loading = true; c.error = null; c.t = Date.now();
         this._changed();
         if (this.send({ cmd: 'channel', id })) return true;
-        c.loading = false; c.error = 'The RideTube service (rain-rutube-d) is not running';
+        c.loading = false; c.error = 'The RuTube service (rain-rutube-d) is not running';
         return false;
     }
     /** (re)load the account's playlists; the ones held stay shown meanwhile */
@@ -506,7 +506,7 @@ class Model {
         p.loading = true; p.error = null; p.t = Date.now();
         this._changed();
         if (this.send({ cmd: 'playlists' })) return true;
-        p.loading = false; p.error = 'The RideTube service (rain-rutube-d) is not running';
+        p.loading = false; p.error = 'The RuTube service (rain-rutube-d) is not running';
         return false;
     }
     /** show playlist id's videos (title: its name, until it loads) */
@@ -518,7 +518,7 @@ class Model {
         p.loading = true; p.error = null; p.t = Date.now(); p.rest = false;
         this._changed();
         if (this.send({ cmd: 'playlist', id })) return true;
-        p.loading = false; p.error = 'The RideTube service (rain-rutube-d) is not running';
+        p.loading = false; p.error = 'The RuTube service (rain-rutube-d) is not running';
         return false;
     }
     /** the log report: the confirm step (askLogs), sent with this app's version, dropped; never two at once */
@@ -553,7 +553,7 @@ class Model {
         this._prune();
         this._changed();
         if (this.send({ cmd: 'related', id })) return true;
-        this.related.loading = false; this.related.error = 'The RideTube service (rain-rutube-d) is not running';
+        this.related.loading = false; this.related.error = 'The RuTube service (rain-rutube-d) is not running';
         return false;
     }
     ev_related(m) {
@@ -712,7 +712,7 @@ class Model {
         this.health = { items: [], loading: true, error: null, t: Date.now() };
         this._changed();
         if (this.send({ cmd: 'health' })) return true;
-        this.health.loading = false; this.health.error = 'The RideTube service (rain-rutube-d) is not running';
+        this.health.loading = false; this.health.error = 'The RuTube service (rain-rutube-d) is not running';
         return false;
     }
     ev_health(m) {
@@ -800,7 +800,7 @@ function clock(ms) {
     return h ? h + ':' + p(m) + ':' + p(ss) : m + ':' + p(ss);
 }
 
-// "Use the MGU Store's proxy": until the user flips it the switch shows whether the Store has a proxy, and RideTube
+// "Use the MGU Store's proxy": until the user flips it the switch shows whether the Store has a proxy, and RuTube
 // uses it when there is one (mode store); once flipped, the choice holds (store_proxy_chosen). Returns the onChange part.
 function followStoreProxy(settings, model) {
     let sync = false;

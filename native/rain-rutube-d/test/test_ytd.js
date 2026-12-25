@@ -4572,7 +4572,7 @@ async function main() {
             assert.strictEqual(byKey(await health(hd())).tls.text, 'no TLS to youtube.com: wrong clock: 2030-01-01');
             fs.writeFileSync(hctl, 'ok');
             x.sockUid = 23457;
-            assert.deepStrictEqual(byKey(await health(x)).socket, { ev: 'health', key: 'socket', ok: true, text: 'control socket: the RideTube app only' });
+            assert.deepStrictEqual(byKey(await health(x)).socket, { ev: 'health', key: 'socket', ok: true, text: 'control socket: the RuTube app only' });
             x.sockUid = 0;
             assert.deepStrictEqual(byKey(await health(x)).socket, { ev: 'health', key: 'socket', ok: true, text: 'control socket: root only' });
             x.sockUid = null;
@@ -4788,7 +4788,7 @@ async function main() {
                 cacheDir: path.join(xdir, 'cache'), logDir: xdir, stateDir: path.join(xdir, 'state'), accountFile: path.join(xdir, 'account.json'),
                 sock: path.join(tmp, 'someip.sock'), noSetuid: true, spare: false, ytRequest: fakeYt, healthMs: 1500, log: (m) => logs.push(m) });
             x.start();
-            const SAY = 'This car\'s software (I_21w12.2-1-4) does not offer the audio connection RideTube uses';
+            const SAY = 'This car\'s software (I_21w12.2-1-4) does not offer the audio connection RuTube uses';
             await waitUntil(() => x.audio.unsupported === SAY, 2000);
             await sleep(400);   // ~10 more tries
             assert.deepStrictEqual(logs.filter((l) => /someip not ready/.test(l)), ['someip not ready: ' + SAY + ' (CommandControl not available)']);
@@ -4929,7 +4929,7 @@ async function main() {
             assert.deepStrictEqual(chowns9, [[rsock, process.getuid() || 1, 0]]);
             const page = await req('GET', '/');
             assert.strictEqual(page.status, 200);
-            assert.ok(/RideTube remote/.test(page.text) && !/(src|href)="?https?:/.test(page.text), 'the page, no external assets');
+            assert.ok(/RuTube remote/.test(page.text) && !/(src|href)="?https?:/.test(page.text), 'the page, no external assets');
             assert.ok(/script-src 'sha256-[A-Za-z0-9+/=]+'/.test(page.headers['content-security-policy']) && page.headers['cache-control'] === 'no-store', 'CSP with the script hash, no-store');
             assert.ok(page.text.indexOf(token) < 0, 'the page itself carries no token');
         });
@@ -5050,7 +5050,7 @@ async function main() {
             const want = Object.keys(keys).sort();
             assert.ok(want.length > 25 && want.indexOf('Too fast: wait a moment') >= 0 && want.indexOf('Send to the car') >= 0, want.join('|'));
             const strings = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'remote-strings.json'), 'utf8'));
-            assert.deepStrictEqual(Object.keys(strings).sort(), LANGS.filter((l) => l !== 'en').sort(), 'every RideTube language but English (the keys)');
+            assert.deepStrictEqual(Object.keys(strings).sort(), LANGS.filter((l) => l !== 'en').sort(), 'every RuTube language but English (the keys)');
             LANGS.filter((l) => l !== 'en').forEach((l) => {
                 assert.deepStrictEqual(Object.keys(strings[l]).sort(), want, l + ': every phone word, no stale one');
                 Object.keys(strings[l]).forEach((k) => assert.ok(strings[l][k].trim() && strings[l][k] !== k, l + ': ' + k));

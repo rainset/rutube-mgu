@@ -82,9 +82,9 @@ def unplayable(info, avc1=False):
         return "Live videos can't be played yet"
     fs = [f for f in info.get('formats') or [] if playable_codec(f, avc1)]
     if not fs:
-        return 'YouTube offers this video in no format RideTube can play'
+        return 'YouTube offers this video in no format RuTube can play'
     if not any(f.get('protocol') in (None, 'https') for f in fs):
-        return "This video is only offered as a stream RideTube can't play yet"
+        return "This video is only offered as a stream RuTube can't play yet"
     return None
 
 
@@ -1694,7 +1694,7 @@ class _Log:
 
 def pick_pyz(pyz):
     """The yt-dlp to load: --pyz (an update, below), unless the service's own ytdlp.pyz is as new or that one is
-    unreadable (a newer RideTube service brought a newer yt-dlp than the last update)."""
+    unreadable (a newer RuTube service brought a newer yt-dlp than the last update)."""
     own = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ytdlp.pyz')
     if not pyz or os.path.abspath(pyz) == own:
         return own
@@ -2476,7 +2476,7 @@ def request_cmd():
     sys.stdout.flush()
 # ---------------------------------------------------------------- yt-dlp updates
 # YouTube changes break yt-dlp now and then, and a fixed yt-dlp is out within days; the one in ytdlp.pyz waits for the
-# next RideTube service. update fetches the newest yt-dlp release itself, as the fetch uid: the official zipapp,
+# next RuTube service. update fetches the newest yt-dlp release itself, as the fetch uid: the official zipapp,
 # checked against the release's SHA2-256SUMS, repacked as tools/build_pyz.sh does (yt_dlp, yt_dlp_ejs and
 # __main__.py, precompiled for this Python), loaded once in a child, then named in <cache-dir>/pyz/current.json. The
 # daemon passes that as --pyz; ytdlp.pyz stays the fallback. Nothing is fetched when the newest is not newer than both.

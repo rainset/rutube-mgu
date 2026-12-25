@@ -1,51 +1,6 @@
 'use strict';
-/**
- * RideTube - search and play videos through the car daemon rain-rutube-d (ytd.js, a root service), which
- * fetches them on the car itself, plays the sound through BMW's own media player (the car's audio source)
- * and decodes the picture (ytdec) into
- * /dev/shm/mgu-video-ridetube, which the renderer (mgu-render) draws in this app's layer (op 19).
- *
- * Screens (a TV-style dark look: YouTube's dark greys, neon pink and cyan, big 16:9 tiles):
- *   VIEW  (first) drawn page. Browsing: an icon rail on the left (Search, Home, Subscriptions,
- *         Watch later, Playlists; the page shown lit, a pink mark) and, right of it, rows of tiles: a 320 x 180
- *         thumb (its length in a pill), the title in up to two lines, "channel · 125K views · 1 day ago".
- *           home     shelves, each titled, turned sideways on their own: Continue watching, the account's
- *                    Home shelves (daemon `feed` shelves; an older daemon: its flat list as a grid), Watch later
- *           subs     the account's Subscriptions shelves (or the flat list as a grid)
- *           wl       a grid, four a row: Watch later
- *           results  the Search page (search.js): Type a search (parked only), Menu (the HMI menu), the recent
- *                    searches, Clear; then the last search's results, a grid
- *           pl       the account's playlists, a grid (the first video's picture, the video count); one opens as
- *           list     its videos, a grid (the controller pushed left at the rail: back to Playlists)
- *           library  (cap download) Continue watching and On this car: the downloads, played with no network
- *           Not signed in, on a feed page: the sign-in card, a QR code for google.com/device and the code to
- *           enter there (the daemon's TV device sign-in: it keeps the account, the app never sees a token).
- *           The page scrolls (a finger, the controller turned on the page); the controller pushed or turned onto
- *           a tile brings it into view (ctx.onPageFocus), the arrows at a shelf's edges turn it for a finger.
- *           Thumbs are asked only for the tiles drawn, and drawn from a pool of 56 picture ids.
- *           player   where the kit runs the screen: the video over the whole screen (no header, no bar), under
- *                    the overlay: back to the list and the title / channel (top), -10 s, play / pause,
- *                    +10 s (held: previous / next video) (middle), the progress bar with the times (bottom). A tap or the controller shows
- *                    it; it hides 4 s later while the picture plays (a tap beside the controls hides it at once);
- *                    preparing, paused, driving or no picture: it stays, with the "Preparing... N %" ring.
- *                    The controller pushed left goes back to the list (the HMI's BACK key closes the screen).
- *                    Where the HMI runs the screen: the video in a box under the header, over the HMI's bar.
- *         bar: none where the kit runs the screen (the rail and the overlay have its jobs; a "Playing" rail entry
- *         while something plays), so the pages reach the screen's bottom. Where the HMI runs the screen: all five
- *         (Play/Pause, -10 s, +10 s, the list / Now playing, Search), and the header has the page tabs (G.frame).
- *   MAIN  HMI menu (the Search page's Menu): the HMI's speller, Now playing, Results, Home, Subscriptions, Watch later, Playlists, recent
- *         searches / suggestions, then Sign in / Sign out (pressed twice), Send logs to the developer.
- *   logs  (a VIEW page) Send logs to the developer: from the menu or the player's error screen. Asks first (Send /
- *         Cancel; where the HMI runs the screen, the menu entry pressed again sends), then "Sending...", then the
- *         code the service's log relay answered (to quote in a GitHub issue) or why it was not sent.
- *   clock (a VIEW page) the wrong-clock warning: the service skips the certificate dates while the head unit's clock is
- *         wrong (hello's clock). Shown once an app session, the first time a page is drawn, until OK (or any page).
- *         The menu's info line keeps a short "Wrong clock" while it lasts.
- *
- * Video only while parked. Sound continues in motion. The app stays ACTIVE
- * while hidden as long as sound plays (ctx.background), because closing the socket stops playback.
- * Never exits: every handler logs its errors.
- */
+// RuTube для iDrive 7. Сервис rain-rutube-d получает открытые видео и передаёт звук в BMW MediaPlayer.
+// Декодер ytdec и рендерер используют общий путь VPATH. В движении остаётся только звук.
 const fs = require('fs');
 const path = require('path');
 const mgu = require('./kit/mgu');
@@ -105,7 +60,7 @@ const helloLang = (lang, hmi, auto) => {
     const car = carLocale(hmi), l = String(lang).split('-')[0];
     return car ? { lang: auto ? car.lang : l, region: car.region } : { lang: l };
 };
-const CLOCK_MSG = 'The head unit\'s clock is wrong (it says {date}). RideTube is skipping the certificate date check so videos still play. While the clock is wrong, the security of the app and of your car can be compromised. Set the car\'s date and time to fix it.';
+const CLOCK_MSG = 'The head unit\'s clock is wrong (it says {date}). RuTube is skipping the certificate date check so videos still play. While the clock is wrong, the security of the app and of your car can be compromised. Set the car\'s date and time to fix it.';
 const LOGS_MS = 45000;                                   // a log report with no answer by then failed (the service gives up at 31 s)
 const LOGS_ERR = { closed: 'Log reporting is closed for now', busy: 'Too many reports right now - try again later',
     offline: 'No connection - try again later', failed: 'Sending failed - try again later', old: 'Sending logs needs a newer rain-rutube-d tool on the car' };
@@ -139,7 +94,7 @@ mgu.run({
         const model = new Model((o) => ctl.send(o), JSON.parse(helloSent));
         // yt-dlp updates (the daemon fetches the newest yt-dlp release itself): the setting, told on connect and on a change
         model.ytdlpAuto = false;
-        const proxySwitch = followStoreProxy(settings, model);   // the MGU Store's proxy for RideTube too (the address is the Store's)
+        const proxySwitch = followStoreProxy(settings, model);   // the MGU Store's proxy for RuTube too (the address is the Store's)
         model.autoDl = Number(settings.get('auto_download')) || 0;   // (0.6.0) new Subscriptions videos kept on the car, on Wi-Fi
         settings.onChange((key, value) => { if (key === 'ytdlp_auto') model.setYtdlpAuto(value !== false); proxySwitch(key, value); if (key === 'auto_download') model.setAutoDl(value);
             if (key === 'subtitles' && value === true && model.id && model.can('subs') && model.can('subs_toggle')) model.send({ cmd: 'subs', on: true }); });
@@ -567,9 +522,9 @@ mgu.run({
         // (previous), 2 = up / skip right (next), 0 = released, 3 = no signal (ignored); names or numbers. As a music
         // player: a tap (let go within HOLD_MS) skips to the next / previous video when it is let go; held, it seeks,
         // 10 s a step every HOLD_STEP_MS, 30 s a step after HOLD_FAST steps, the bar moving with it and one seek once
-        // it is let go (turnSeek, as the knob on the bar). Only while RideTube's sound is on (playing, preparing), or its
+        // it is let go (turnSeek, as the knob on the bar). Only while RuTube's sound is on (playing, preparing), or its
         // page shows (paused, finished): a press while the radio plays stays the radio's. A car without the interface
-        // installs RideTube without it (app.json _optional).
+        // installs RuTube without it (app.json _optional).
         const ROCKER = { 1: 'prev', 2: 'next', SUCHLAUF_ABWAERTS_MENUE_SKIP_LINKS: 'prev', SUCHLAUF_AUFWAERTS_MENUE_SKIP_RECHTS: 'next' };
         const HOLD_MS = 600, HOLD_STEP_MS = 300, HOLD_FAST = 10;
         let rocker = null, held = null;                           // held: {dir, steps, wait, rep} while pressed (ours)
@@ -1273,7 +1228,7 @@ mgu.run({
             return moved;
         });
 
-        // a message in the middle of the page (RideTube's mark over it), a grey line under it
+        // a message in the middle of the page (RuTube's mark over it), a grey line under it
         let MID = (RAIL_W + W) / 2;
         // "fill" draws the page from the screen's left edge, under the HMI's back arrow column (x 0..84), whose
         // taps stay the HMI's (they close the app): the rail, the tiles and the pages start right of it
@@ -1389,6 +1344,28 @@ mgu.run({
             const first = jump && focusKey && Object.keys(laid.where).find((k) => /^r:1:/.test(k));
             if (first && ctx.focus) setImmediate(() => ctx.focus(first));
         }
+        // Квадратные обложки приходят в буфере 320×180. Убираем только
+        // вертикальные поля и сохраняем пропорции при выводе в карточке.
+        const catalogArt = new WeakMap();
+        function catalogCover(th) {
+            if (catalogArt.has(th)) return catalogArt.get(th);
+            const { w, h, buf } = th, stride = w * 4;
+            let top = h, bottom = 0;
+            for (let y = 0; y < h; y++) {
+                for (let i = y * stride; i < (y + 1) * stride; i += 4) {
+                    if (Math.max(Math.abs(buf[i] - 34), Math.abs(buf[i+1] - 38), Math.abs(buf[i+2] - 48)) < 36) continue;
+                    top = Math.min(top, y);
+                    bottom = y + 1;
+                    break;
+                }
+            }
+            const rows = Math.min(h, Math.max(Math.round(h * 0.7), bottom - top + 16));
+            const start = Math.max(0, Math.min(h - rows, Math.round((top + bottom - rows) / 2)));
+            const art = { w, h: rows, buf: buf.subarray(start * stride, (start + rows) * stride),
+                width: Math.round(152 * h / rows) };
+            catalogArt.set(th, art);
+            return art;
+        }
         PAGES.catalog = (cv) => {
             if (!model.connected) return say(cv, OFF, OFF2);
             if (!model.menu || !model.menu.length) {
@@ -1403,15 +1380,18 @@ mgu.run({
                         if (!id) return null;
                         const th = model.thumbs[id];
                         if (!th) model.wantThumb(id);
-                        return th && canvas.place && slot(id, th);
+                        return th && canvas.place && th;
                     };
-                    const pic = picture(cover && cover.id);
-                    if (pic) {
-                        canvas.picture(pic, x - 76, y - 76, 152, 152, 0);
-                        return;
+                    const th = picture(cover && cover.id);
+                    if (th) {
+                        const art = catalogCover(th), pic = slot(cover.id, art);
+                        if (pic) {
+                            canvas.picture(pic, x - Math.round(art.width / 2), y - 76, art.width, 152, 0);
+                            return;
+                        }
                     }
-                    const icon = picture(entry.id);
-                    if (icon) canvas.picture(icon, x - 40, y - 40, 80, 80, 0);
+                    const fallback = picture(entry.id), icon = fallback && slot(entry.id, fallback);
+                    if (icon) canvas.picture(icon, x - 54, y - 54, 108, 108, 0);
                     else canvas.text(entry.title[0], x, y + 22, 64, color, { literal: true, font: 'bold', align: 'center' });
                 },
                 act: () => {
@@ -1439,7 +1419,7 @@ mgu.run({
             if (a === 'unsupported') return say(cv, translate('Signing in needs a newer rain-rutube-d tool on the car'));
             if (a !== 'signed_in') return drawSignIn(cv);
             if (!p || !p.items.length) {
-                if (p && p.error === 'unknown cmd playlists') return say(cv, translate('Playlists need a newer rain-rutube-d tool on the car'), translate('Update the RideTube service in the MGU Store'));
+                if (p && p.error === 'unknown cmd playlists') return say(cv, translate('Playlists need a newer rain-rutube-d tool on the car'), translate('Update the RuTube service in the MGU Store'));
                 return say(cv, !p || p.loading ? message('Loading {name}...', { name: translate('Playlists') }) : p.error === 'feed offline' ? OFFLINE : p.error ? translate('Playlists') + ': ' + whole(p.error) : translate('No playlists yet'),
                     p && !p.loading && !p.error ? translate('Playlists you make or save on YouTube show here') : null);
             }
@@ -1505,7 +1485,7 @@ mgu.run({
                 return undefined;
             }
             if (l.state === 'error') say(cv, whole(LOGS_ERR[l.msg] || LOGS_ERR.failed));
-            else say(cv, whole('Send RideTube\'s recent logs to the developer?'), whole('Account details and the videos you watched are removed first.'));
+            else say(cv, whole('Send RuTube\'s recent logs to the developer?'), whole('Account details and the videos you watched are removed first.'));
             if (!cv.own) return cv.text(whole('To send them, press Send logs to the developer in the menu again'), MID, 390, 24, C.dim, { literal: true, align: 'center' });
             btn(MID - 180, l.state === 'error' ? 'Try again' : 'Send', 'logs:send', send, true);
             btn(MID + 180, 'Cancel', 'logs:cancel', back);
@@ -2269,6 +2249,6 @@ mgu.run({
             if (key === 'language') relang();
         });
         if (ctx.hmiLanguage) ctx.hmiLanguage(() => relang());   // the country follows the car in every mode
-        log.info('ridetube app started');
+        log.info('RuTube app started');
     },
 });

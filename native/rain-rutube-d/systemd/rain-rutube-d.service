@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 [Unit]
-Description=rain-rutube-d: RideTube daemon (BMW MediaPlayer audio, ytdec video, ctl socket for the app)
+Description=rain-rutube-d: RuTube daemon (BMW MediaPlayer audio, ytdec video, ctl socket for the app)
 RequiresMountsFor=/var/opt
 After=local-fs.target
 

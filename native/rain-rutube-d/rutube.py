@@ -1,4 +1,4 @@
-"""Публичные ролики RUTUBE для RideTube ID7. GPL-3.0-or-later."""
+"""Публичные ролики RUTUBE для BMW iDrive 7. GPL-3.0-or-later."""
 import http.client
 import json
 import time

@@ -1,6 +1,6 @@
 'use strict';
 
-// RideTube (apps/rain_rutube): the control-socket client and the playback state against a fake rain-rutube-d daemon on a
+// RuTube (apps/rain_rutube): the control-socket client and the playback state against a fake rain-rutube-d daemon on a
 // temporary Unix socket; then, when dist/rain_rutube is built, one results and one player frame through the stubbed
 // head unit into a renderer stream (pictures as message 10, the video as 13 + op 19), the feed tabs, the sign-in
 // page and signing out; where the kit runs the screen: the rail and the bar, Home's shelves (arrows, the controller
@@ -379,14 +379,11 @@ async function appFrames() {
     if (!fs.existsSync(path.join(stage, 'source', 'javascript', 'app.js'))) { console.log('skip app frames (python3 kit/tools/build.py rain_rutube first)'); return; }
     // What's new (news.js): after an update to a new series, never at a first install, once; every note in every catalog
     { const news = require('../../apps/rain_rutube/news');
-      assert.deepStrictEqual(news.due(undefined, false, '0.5.0'), { show: null, seen: '0.5' }, 'first install: nothing new');
-      assert.deepStrictEqual(news.due(undefined, true, '0.5.0'), { show: '0.5', seen: '0.5' }, 'an update from before (saved settings): the notes');
-      assert.deepStrictEqual(news.due('0.4', true, '0.5.2'), { show: '0.5', seen: '0.5' }, '0.4 -> 0.5: the notes');
-      assert.deepStrictEqual(news.due('0.5', true, '0.5.3'), { show: null, seen: '0.5' }, 'within 0.5: once only');
-      assert.deepStrictEqual(news.due('0.5', true, '0.6.0'), { show: '0.6', seen: '0.6' }, '0.5 -> 0.6: the notes');
-      assert.deepStrictEqual(news.due(undefined, false, '0.6.0'), { show: null, seen: '0.6' }, 'first install of 0.6: nothing new');
-      assert.deepStrictEqual(news.due('0.6', true, '0.6.1'), { show: null, seen: '0.6' }, 'within 0.6: once only');
-      assert.deepStrictEqual(news.due('0.7', true, '0.8.0'), { show: null, seen: '0.8' }, 'a series without notes: nothing');
+      assert.deepStrictEqual(news.due(undefined, false, '0.1.0'), { show: null, seen: '0.1' });
+      assert.deepStrictEqual(news.due(undefined, true, '0.1.0'), { show: '0.1', seen: '0.1' });
+      assert.deepStrictEqual(news.due('0.0', true, '0.1.1'), { show: '0.1', seen: '0.1' });
+      assert.deepStrictEqual(news.due('0.1', true, '0.1.2'), { show: null, seen: '0.1' });
+      assert.deepStrictEqual(news.due('0.1', true, '0.5.0'), { show: null, seen: '0.5' });
       const appV = require('../../apps/rain_rutube/app.json').version;
       assert.ok(news.NOTES[news.series(appV)], 'this release (' + appV + ') has notes');
       const keys = [news.TITLE].concat(...Object.values(news.NOTES));
@@ -1309,7 +1306,7 @@ async function appFrames() {
     // OK (or any page) closes it; the menu's info line says it while it lasts; nothing from a service that never says
     {
         const WARN = 'Security warning', tgt = (k) => disp.pageTargets.find((x) => x.key === k);
-        const MSG = 'The head unit\'s clock is wrong (it says 2026-10-13). RideTube is skipping the certificate date check so videos still play. While the clock is wrong, the security of the app and of your car can be compromised. Set the car\'s date and time to fix it.';
+        const MSG = 'The head unit\'s clock is wrong (it says 2026-10-13). RuTube is skipping the certificate date check so videos still play. While the clock is wrong, the security of the app and of your car can be compromised. Set the car\'s date and time to fix it.';
         const infos = [], ut = hu.ui.text;
         hu.ui.text = function (n, t) { if (n === 'MAIN_INFO') infos.push(String(t)); return ut.apply(this, arguments); };
         hu.handlers.BTN_HOME();
@@ -1346,7 +1343,7 @@ async function appFrames() {
     }
     // Send logs to the developer: the menu entry asks first (Send / Cancel), then the code; the error screen's second button
     {
-        const ASK = 'Send RideTube\'s recent logs to the developer?', tgt = (k) => disp.pageTargets.find((x) => x.key === k);
+        const ASK = 'Send RuTube\'s recent logs to the developer?', tgt = (k) => disp.pageTargets.find((x) => x.key === k);
         const sends = () => d.cmds('send_logs').length;
         const APP = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'apps', 'rain_rutube', 'app.json'), 'utf8')).version;
         hu.handlers.BTN_LOGS();
@@ -1982,7 +1979,7 @@ async function wp7Frames(x) {
     assert.ok(fs.statSync(file).size > size0, 'frames went on');
     console.log('ok   WP7 Language: Русский redraws every page in Russian, hello ru then the feed again; English again as before; Auto follows the car; the country always from the car');
 }
-// the English words of RideTube's strings (tests/test_runtime.js's list): none may show while Russian is chosen
+// the English words of RuTube's strings (tests/test_runtime.js's list): none may show while Russian is chosen
 function rideTubeWords() {
     const ru = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'runtime', 'locales', 'ru.json'), 'utf8'));
     const keep = /^(ridetube|youtube|jap|ridetube|mgu|store|render|gpu|sponsorblock|sponsor|ajay|app|github|wi|fi|shorts|google|com|device|cc|by|nc|sa|p|s|v|query|name|count|percent|title|seconds|time|date|soc|limit|error|www|https|ok|full|width|touch)$/;   // (full, width, touch: the Store tool Full-width touch, named in English)
@@ -1991,7 +1988,7 @@ function rideTubeWords() {
     return out;
 }
 
-// every character of the Chinese catalog is in RideTube's Chinese atlas (a missing glyph draws as a gap: three strings
+// every character of the Chinese catalog is in RuTube's Chinese atlas (a missing glyph draws as a gap: three strings
 // had gaps until 0.4.6); rebake kit/localization/fonts/ridetube-zh-CN.json after adding Chinese strings
 function zhGlyphs() {
     const words = require('../runtime/locales/zh-CN.json'), atlas = require('../localization/fonts/ridetube-zh-CN.json').sizes[0];
@@ -2477,7 +2474,7 @@ async function wp12Frames(x) {
       assert.ok(t3().y > y0 + 50, 'dragged down: the page moved (' + y0 + ' -> ' + t3().y + ')');
       // the controller's touchpad: touch mode on while the page shows; two fingers up = the page goes up with them
       // (natural, as on an iPhone), down = it comes back; one finger or a lifted hand (Z1 = 2): nothing
-      await until(() => car.sets.indexOf('de.bmw.infotainment.controlelements.FrontCCU.ccsControlTouchCCU=TOUCH_AKTIV') >= 0, 2000, 'touch mode on while RideTube shows');
+      await until(() => car.sets.indexOf('de.bmw.infotainment.controlelements.FrontCCU.ccsControlTouchCCU=TOUCH_AKTIV') >= 0, 2000, 'touch mode on while RuTube shows');
       assert.ok(car.padH, 'the touchpad watched');
       const pad = (y1, y2, z) => car.padH({ statusSystemModeFrontSide: 3, touchCoordinatesX1FrontSide: 200, touchCoordinatesY1FrontSide: y1, touchCcoordinatesX2FrontSide: y2 ? 280 : 0, touchCoordinatesY2FrontSide: y2 || 0, touchCoordinatesZ1FrontSide: z || 0 });
       const lift = () => car.padH({ statusSystemModeFrontSide: 3 });

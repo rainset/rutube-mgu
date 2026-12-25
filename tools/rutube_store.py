@@ -31,7 +31,7 @@ with tarfile.open(source) as old, tarfile.open(toolfile, 'w:gz', format=tarfile.
     manifest['title'] = 'RuTube service'
     manifest['description'] = 'ID7. Экспериментальная сборка с поддержкой открытых записей и прямых эфиров RUTUBE.'
     manifest['files'].append(dict(path='rutube.py', mode='0644'))
-    local = {'rutube.py', 'ytfetch.py', 'ytd.js', 'remote.js', 'thumb.js', 'health.js', 'oapgen.js'}
+    local = {'rutube.py', 'ytfetch.py', 'ytd.js', 'remote.js', 'remote.html', 'remote-strings.json', 'proxy.js', 'thumb.js', 'health.js', 'oapgen.js'}
     def local_path(name):
         return service/next(f['from'] for f in tool['files'] if f['path'] == name)
     for item in manifest['files']:

@@ -701,7 +701,7 @@ class Display {
     /** the screen is up and not covered by an HMI popup */
     _shown() {
         // the HMI's settings screen over ours (no drawn settings: another renderer, software): it shows, not our picture
-        // and none of our other screens in front of it (RideTube's Search menu, which the HMI's stack lists over it)
+        // and none of our other screens in front of it (RuTube's Search menu, which the HMI's stack lists over it)
         const top = this.ui.topScreen ? this.ui.topScreen() : null;
         return this.ui.isVisible(this.screen.name) && !this.ui.isVisible('SETTINGS') && (!this.ui.hasFocus || this.ui.hasFocus(this.screen.name))
             && (top === null || top === this.screen.name);
@@ -790,7 +790,7 @@ class Display {
                 };
                 out = this._compose();
             } else if (this.place.full && this.own() && this.screen.chrome !== false) {
-                // no header over it (RideTube's video player): kept all the same, so the touchpad's pointer shows over it
+                // no header over it (RuTube's video player): kept all the same, so the touchpad's pointer shows over it
                 // and moves without waiting for the app's next frame (_repaint)
                 this.app = {
                     name, softImage, w: r.w, h: r.h, textScale: r.textScale, words: new Uint32Array(r.words()),

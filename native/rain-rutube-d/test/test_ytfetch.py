@@ -617,7 +617,7 @@ def make_certs(d):
                 'authorityKeyIdentifier=keyid\n')
     later = ['-not_before', '20990101000000Z', '-not_after', '21000101000000Z']
     openssl('req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-keyout', 'ca.key',
-            '-out', 'ca.pem', '-subj', '/CN=RideTube test CA', '-days', '30', '-config', 'ext.cnf', '-extensions', 'ca',
+            '-out', 'ca.pem', '-subj', '/CN=RuTube test CA', '-days', '30', '-config', 'ext.cnf', '-extensions', 'ca',
             cwd=d)
     openssl('req', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-keyout', 'future.key',
             '-out', 'future.csr', '-subj', '/CN=localhost', cwd=d)
@@ -1065,13 +1065,13 @@ class Playable(unittest.TestCase):
             self.assertEqual(ytfetch.unplayable({'live_status': live, 'formats': [https]}),
                              "Live videos can't be played yet")
         self.assertIn("can't play", ytfetch.unplayable({'formats': [hls]}))
-        self.assertEqual(ytfetch.unplayable({'formats': [dict(https, vcodec='vp09')]}), 'YouTube offers this video in no format RideTube can play')
+        self.assertEqual(ytfetch.unplayable({'formats': [dict(https, vcodec='vp09')]}), 'YouTube offers this video in no format RuTube can play')
         vp9 = dict(https, vcodec='vp9', ext='webm')
         self.assertIsNone(ytfetch.unplayable({'formats': [vp9]}))   # VP9 only: plays
-        self.assertEqual(ytfetch.unplayable({'formats': [vp9]}, avc1=True), 'YouTube offers this video in no format RideTube can play')
+        self.assertEqual(ytfetch.unplayable({'formats': [vp9]}, avc1=True), 'YouTube offers this video in no format RuTube can play')
         self.assertIn("can't play", ytfetch.unplayable({'formats': [dict(hls, vcodec='vp9', ext='webm')]}))
         self.assertEqual(ytfetch.unplayable({'formats': [dict(https, vcodec='vp09.02.51.10.01.09.16.09.00', ext='webm')]}),
-                         'YouTube offers this video in no format RideTube can play')   # HDR: not profile 0
+                         'YouTube offers this video in no format RuTube can play')   # HDR: not profile 0
         audio = {'ext': 'm4a', 'vcodec': 'none', 'protocol': 'https'}
         self.assertTrue(ytfetch.usable({'formats': [vp9, audio]}))
         self.assertFalse(ytfetch.usable({'formats': [vp9, audio]}, avc1=True))
@@ -1269,7 +1269,7 @@ class Update(unittest.TestCase):
         self.release('2026.11.12')
         self.assertEqual(self.run_update()[1][0]['state'], 'updated')
         old = self.current()['pyz']
-        fake_zipapp(self.bundled, '2026.11.20')            # a RideTube service with a newer yt-dlp
+        fake_zipapp(self.bundled, '2026.11.20')            # a RuTube service with a newer yt-dlp
         self.release('2026.11.20')
         self.srv.seen.clear()
         self.assertEqual(self.run_update(), (0, [{'ev': 'ytdlp', 'state': 'current', 'version': '2026.11.20', 'bundled': '2026.11.20'}]))

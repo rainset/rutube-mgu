@@ -1,6 +1,6 @@
 'use strict';
 // SPDX-License-Identifier: GPL-3.0-or-later
-// rain-rutube-d daemon (RideTube): plays a video on the MGU. Audio goes through BMW's
+// rain-rutube-d daemon (RuTube): plays a video on the MGU. Audio goes through BMW's
 // MediaPlayer over SOME/IP, video through
 // ytdec, paced by the MediaPlayer clock. The app talks to it on /run/rain-rutube-d/ctl.sock (JSON
 // lines; README.md has the protocol). Node 8: no ?. / ?? / catch without binding.
@@ -27,7 +27,7 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.1.4';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.1.5';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
 const BUILT = '2026-11-29';
@@ -35,8 +35,8 @@ const BUILT = '2026-11-29';
 // remote, proxy, stream, download (library, download, remove, auto_download). A package adds its name here (through the integrator) once its command works
 const CAPS = ['proxy', 'loop', 'ru_diag'];
 const LANG_RE = /^[a-z]{2}$/, REGION_RE = /^[A-Z]{2}$/;   // hello's lang ("ru") and region ("RU")
-// the log relay (send_logs posts <REPORT_URL>/v1/report): the only place reports go. MGU_YT_REPORT_URL or opts.reportUrl override it
-const REPORT_URL = 'https://ridetube-logs.ridetube-relay.workers.dev';
+// Отправка журналов отключена по умолчанию.
+const REPORT_URL = '';
 const RING_MAX = 1500, REPORT_MAX = 200 * 1024, OS_MAX = 2048; // log lines kept for a report; its log and os caps (bytes)
 
 function defaults() {
@@ -79,7 +79,7 @@ function defaults() {
         warmMs: 600000,      // ... for this long after the app's last command
         infoMaxMs: 1500000,
         leaseFile: '/run/mgu-uplink/lease.json',
-        storeConf: proxy.STORE_CONF,   // the MGU Store's settings: its `proxy` line carries RideTube's traffic too (proxy.js)
+        storeConf: proxy.STORE_CONF,   // the MGU Store's settings: its `proxy` line carries RuTube's traffic too (proxy.js)
         ytdlpFirstMs: 120000,      // yt-dlp updates (ytfetch.py update): looked for this long after start,
         ytdlpEveryMs: 86400000,    // ... then once a day,
         ytdlpRetryMs: 3600000,     // ... an hour after a failed look, and after a failed play once this long has passed
@@ -1197,7 +1197,7 @@ Audio.prototype.fromCatalog = function (keys) {
 Audio.prototype.why = function (e) {
     const f = this.from || {};
     const guess = IFACES.some((i) => f[i.key] === 'built-in');
-    this.unsupported = guess ? 'This car\'s software (' + osVersion(this.opts.etcDir) + ') does not offer the audio connection RideTube uses' : null;
+    this.unsupported = guess ? 'This car\'s software (' + osVersion(this.opts.etcDir) + ') does not offer the audio connection RuTube uses' : null;
     return this.unsupported ? this.unsupported + ' (' + e.message + ')' : e.message;
 };
 // "CommandControl from catalog, MediaPlayer from MainApp; MainApp v8.3.2-pr-847.1" (the health check's audio row), '' before
@@ -1517,7 +1517,7 @@ Daemon.prototype.proxySetting = function () {
         if (this.proxyKey !== undefined) this.dropSpare();
         this.proxyKey = key;
         this.log('network: ' + (!s ? 'direct' : s.error ? s.error : 'through ' + s.proxy.kind + ' ' + s.proxy.label) + (s ? ' (the Store\'s proxy setting)'
-            : this.proxyMode() === 'off' ? ' (the Store\'s proxy is off in RideTube)' : ''));
+            : this.proxyMode() === 'off' ? ' (the Store\'s proxy is off in RuTube)' : ''));
     }
     // the app's switch follows the Store until the user flips it: told when a proxy is set or cleared there
     const set = raw !== null;
@@ -1960,7 +1960,7 @@ Daemon.prototype.listen = function () {
         this.log('listening on ' + sock);
     });
 };
-// the uid MainApp's registry gives RideTube's app (apps/rain_rutube.json userId), null if it cannot be read or is
+// the uid MainApp's registry gives RuTube's app (apps/rain_rutube.json userId), null if it cannot be read or is
 // not an app's: an integer (or all-digit string) inside MainApp's app uid ranges (unchecked while those are unknown),
 // never the fetch uid
 Daemon.prototype.appUid = function () {
@@ -1984,7 +1984,7 @@ Daemon.prototype.knownAppUid = function () {
     const u = this.appUid();
     if (u === null && this.lastAppUid !== null && this.appRemoved()) {
         // uninstalled (or mid-reinstall): its old uid may go to another app, so root only until an entry comes back
-        if (!this.regGone) this.log('ctl.sock: RideTube is no longer in MainApp\'s registry: root only');
+        if (!this.regGone) this.log('ctl.sock: RuTube is no longer in MainApp\'s registry: root only');
         this.regGone = true;
         return 0;
     }
@@ -2134,7 +2134,7 @@ Daemon.prototype.onLine = function (line) {
     case 'channel': return this.account.channel(m.id);
     case 'playlists': return this.account.playlists();
     case 'playlist': return this.account.playlist(m.id);
-    case 'send_logs': return this.opts.reportUrl === REPORT_URL ? this.emit({ ev: 'logs_error', msg: 'closed' }) : this.sendLogs(m.app);
+    case 'send_logs': return !this.opts.reportUrl ? this.emit({ ev: 'logs_error', msg: 'closed' }) : this.sendLogs(m.app);
     case 'hello': return this.hello(m);
     case 'ru_diag': return this.ruDiagnostics(m.clear === true);
     case 'health': return this.health();
@@ -4241,7 +4241,7 @@ Daemon.prototype.recover = async function () {
 // A player without createPlaylist (the built-in description, older firmware) or that refuses it: logged once, the list
 // is not asked again until the service restarts, and playback goes on as before.
 // The head-up display's top line, "Online source", is the car's own label for this player slot: setDeviceInfoName was
-// answered OK but left deviceInfo's name empty (type INT_MASS_STORAGE, set by the player), so RideTube does not set it.
+// answered OK but left deviceInfo's name empty (type INT_MASS_STORAGE, set by the player), so RuTube does not set it.
 Daemon.prototype.hudList = async function () {
     const mp = this.audio.mp, c = this.cur;
     if (!mp || !c || this.hudOff) return;
