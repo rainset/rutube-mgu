@@ -25,8 +25,16 @@ fn parse(s: &str, base: &Url) -> Result<Playlist> {
     let mut ms = 0;
     let mut cut = false;
     let mut items = vec![];
+    // Только полностью размеченная вставка с начала записи. У эфиров сохраняем номера сегментов.
+    let mut cue = false;
+    let mut preroll = None;
     for l in s.lines().map(str::trim) {
-        if let Some(v) = l.strip_prefix("#EXT-X-MEDIA-SEQUENCE:") {
+        if (l == "#EXT-X-CUE-OUT" || l.starts_with("#EXT-X-CUE-OUT:")) && items.is_empty() {
+            cue = true;
+        } else if l == "#EXT-X-CUE-IN" && cue {
+            preroll = Some(items.len());
+            cue = false;
+        } else if let Some(v) = l.strip_prefix("#EXT-X-MEDIA-SEQUENCE:") {
             seq = v.parse()?
         } else if l == "#EXT-X-DISCONTINUITY" {
             cut = true
@@ -45,6 +53,11 @@ fn parse(s: &str, base: &Url) -> Result<Playlist> {
     }
     if items.is_empty() || seq.checked_add(items.len() as u64).is_none() {
         return Err("Пустой плейлист".into());
+    }
+    if s.contains("#EXT-X-ENDLIST") && seq == 0 {
+        if let Some(n) = preroll.filter(|&n| n > 0 && n < items.len()) {
+            items.drain(..n);
+        }
     }
     Ok(Playlist {
         seq,
@@ -303,9 +316,51 @@ pub fn play(net: &Net, args: &[String]) -> Result<()> {
     }
     Ok(())
 }
+// Передаём локальному серверу исходные длительности, границы и номера сегментов.
+// Подписанные ссылки остаются на сервере эмулятора.
+#[cfg(target_os = "macos")]
+pub fn preview(net: &Net, k: &str) -> Result<()> {
+    if !id(k) {
+        return Err("Некорректный ID".into());
+    }
+    let (_, _, url) = resolve(net, k, 720)?;
+    let p = load(net, &url)?;
+    let segments: Vec<_> = p
+        .items
+        .iter()
+        .map(|x| {
+            json!({
+                "ms": x.ms, "cut": x.cut, "url": x.url.as_str()
+            })
+        })
+        .collect();
+    emit(json!({"seq":p.seq, "ended":p.ended, "segments":segments}))
+}
+#[cfg(target_os = "macos")]
+pub fn preview_segment(net: &Net) -> Result<()> {
+    let mut url = String::new();
+    io::stdin().read_line(&mut url)?;
+    let (bytes, _) = net.get(url.trim().parse()?, 16 << 20)?;
+    if bytes.is_empty() || bytes.len() % 188 != 0 || bytes[0] != 0x47 {
+        return Err("Некорректный MPEG-TS".into());
+    }
+    io::stdout().lock().write_all(&bytes)?;
+    Ok(())
+}
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn preroll() {
+        let base = "https://rutube.ru/a/index.m3u8".parse().unwrap();
+        let s = "#EXTM3U\n#EXT-X-CUE-OUT:5\n#EXTINF:5,\nad.ts\n#EXT-X-CUE-IN\n#EXTINF:3,\nvideo.ts\n#EXT-X-ENDLIST";
+        let p = parse(s, &base).unwrap();
+        assert_eq!(p.items.len(), 1);
+        assert_eq!(p.items[0].url.path(), "/a/video.ts");
+        for marker in ["#EXT-X-CUE-IN", "#EXT-X-ENDLIST", "#EXT-X-CUE-OUT:5"] {
+            assert_eq!(parse(&s.replace(marker, ""), &base).unwrap().items.len(), 2);
+        }
+    }
     #[test]
     fn playlists() {
         let u = "https://rutube.ru/a/index.m3u8".parse().unwrap();

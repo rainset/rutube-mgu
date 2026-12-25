@@ -256,6 +256,12 @@
       "default": false
     },
     {
+      "key": "video_driving",
+      "label": "Видео в движении — на свой риск, только для пассажира в машине, закодированной на видео в движении",
+      "type": "bool",
+      "default": false
+    },
+    {
       "key": "battery",
       "label": "Parked: pause when the 12 V battery is under",
       "type": "choice",

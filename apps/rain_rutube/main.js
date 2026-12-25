@@ -87,7 +87,11 @@ mgu.run({
             (settings.get('language') || 'auto') === 'auto'));
         let helloSent = JSON.stringify(hello());
         const parked = Parked.watch(ctx, log, { strict: true });
-        const noVideo = () => parked.moving() || parked.speed() !== 0;
+        // driving: any speed at all (not just above MAX_KMH) or a stale/missing reading. The video lock
+        // (noVideo) is the driving check unless the "Видео в движении" setting turns it off; typing
+        // stays parked-only either way.
+        const driving = () => parked.moving() || parked.speed() !== 0;
+        const noVideo = () => settings.get('video_driving') !== true && driving();
 
         /* ---------- the daemon ---------- */
         const ctl = new Ctl(process.env.MGU_YT_SOCKET || SOCKET, log);
@@ -172,7 +176,7 @@ mgu.run({
         const flash = (text) => { note = { text, until: Date.now() + 4000 }; dirty = true; };
         let toResults = false, searchLanding = true;
         const page = require('./search')({ settings, legacy: path.join(ctx.dataDir, 'recent.json'), model, t: translate, whole, message,
-            moving: () => noVideo(), type: typeSearch, run: (q) => search(q),
+            moving: () => driving(), type: typeSearch, run: (q) => search(q),
             changed: () => { showSlots(); vs('results').sy = 0; dirty = true; if (ctx.focus) ctx.focus('r:0:::type'); } });
         function openSearch() {
             searchLanding = true;
@@ -200,7 +204,7 @@ mgu.run({
         }
         // Ввод с клавиатуры доступен только на стоянке.
         function typeSearch() {
-            if (noVideo()) {
+            if (driving()) {
                 flash(translate('Typing works only while parked'));
                 return Promise.resolve();
             }
@@ -1255,14 +1259,14 @@ mgu.run({
             focus: () => focusKey, get X0() { return X0; }, get TOP() { return TOP; } });
         PAGES.settings = function (cv) {
             const right = W - 28, left = X0 + 620, top = TOP + 70;
-            const pitch = Math.min(100, Math.floor((H + (cv.own ? cv.extra : 0) - top - 8) / 5));
+            const pitch = Math.min(100, Math.floor((H + (cv.own ? cv.extra : 0) - top - 8) / 6));
             cv.text('Настройки', X0, TOP + 42, 34, C.text, LITB);
             cv.text('RuTube ' + APP_VERSION, right, TOP + 40, 22, C.dim, { literal: true, align: 'right' });
             function row(index, key, title, hint, options, fallback, apply) {
                 const y = top + index * pitch, cy = y + Math.floor(pitch / 2);
                 const value = settings.get(key), selected = value === undefined ? fallback : value;
                 cv.text(title, X0, cy - 3, 25, C.text, LITB);
-                cv.text(hint, X0, cy + 25, 20, C.dim, LIT);
+                cv.text(fit(cv, hint, 20, left - X0 - 16, LIT), X0, cy + 25, 20, C.dim, LIT);
                 const step = (right - left + 10) / options.length;
                 options.forEach(([v, label], i) => {
                     const x = Math.round(left + step * i), w = Math.floor(step - 10);
@@ -1277,7 +1281,7 @@ mgu.run({
                         changed();
                     }, id, 14);
                 });
-                if (index < 4) cv.fillRect(X0, y + pitch, right - X0, 1, '#282c37');
+                if (index < 5) cv.fillRect(X0, y + pitch, right - X0, 1, '#282c37');
             }
             row(0, 'quality', 'Качество видео', 'В режиме «Авто» качество зависит от скорости сети',
                 QUALITIES.map(q => [q, q === 'auto' ? 'Авто' : q + 'p']), 'auto', q => model.quality(q));
@@ -1287,7 +1291,9 @@ mgu.run({
                 [[false, 'Выкл'], [true, 'Вкл']], false, on => model.loop(on));
             row(3, 'pause_on_move', 'При начале движения', 'Изображение доступно только на стоянке',
                 [[false, 'Только звук'], [true, 'Пауза']], false);
-            row(4, 'battery', 'Аккумулятор 12 В', 'Пауза на стоянке, если заряд ниже порога',
+            row(4, 'video_driving', 'Видео в движении', 'Показывать видео и в движении',
+                [[false, 'Выкл'], [true, 'Вкл']], false);
+            row(5, 'battery', 'Аккумулятор 12 В', 'Пауза на стоянке, если заряд ниже порога',
                 [['60', '60 %'], ['65', '65 %'], ['70', '70 %'], ['0', 'Выкл']], '65');
         };
         PAGES.diagnostics = diag.draw;

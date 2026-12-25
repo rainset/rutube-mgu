@@ -82,6 +82,21 @@ fn emit(v: Value) -> Result<()> {
 fn run() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let net = Net::new();
+    #[cfg(target_os = "macos")]
+    if args.as_slice() == ["preview-segment"] {
+        if stream::preview_segment(&net).is_err() {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    #[cfg(target_os = "macos")]
+    if args.len() == 2 && args[0] == "preview" {
+        if let Err(e) = stream::preview(&net, &args[1]) {
+            eprintln!("{e}");
+            std::process::exit(1)
+        }
+        return Ok(());
+    }
     if args.first().map(String::as_str) == Some("stream") {
         return stream::play(&net, &args[1..]);
     }

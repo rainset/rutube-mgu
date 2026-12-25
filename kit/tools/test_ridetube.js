@@ -56,8 +56,9 @@ async function clientAndModel() {
     ctl.connect();
     await until(() => d.cmds('status').length, 2000, 'status on connect');
     assert.ok(m.connected, 'connected');
-    await until(() => d.cmds('auth_status').length, 2000, 'auth_status on connect');
-    assert.deepStrictEqual(d.got.slice(1, 3), [{ cmd: 'status' }, { cmd: 'auth_status' }], 'on connect: status, then the account (the library: asked after hello, cap download)');
+    await until(() => d.cmds('positions').length, 2000, 'positions on connect');
+    assert.deepStrictEqual(d.got.slice(1, 3), [{ cmd: 'status' }, { cmd: 'positions' }]);
+    assert.strictEqual(d.cmds('auth_status').length, 0);
     assert.strictEqual(d.got[0].cmd, 'hello', 'hello first: the service skips no certificate date before the app can warn');
 
     // yt-dlp updates (cap ytdlp): told once hello lists the cap, and on a change; nothing without the cap; the daemon's
@@ -434,7 +435,8 @@ async function appFrames() {
     assert.strictEqual(typeof hu.ctx.onTouch, 'function', 'the stub has onTouch, as kit/mgu.js');
     const wp5 = wp5Spies(hu);
     hu.start();
-    await until(() => d.cmds('auth_status').length, 3000, 'app connects and asks for the account');
+    await until(() => d.cmds('positions').length, 3000, 'positions on connect');
+    assert.strictEqual(d.cmds('auth_status').length, 0);
     await until(() => d.cmds('hello').length, 3000, 'hello on connect');
     assert.deepStrictEqual(d.cmds('hello')[0], { cmd: 'hello', app: require('../../apps/rain_rutube/app.json').version, lang: 'en', region: 'GB' }, 'hello: the app version, the car\'s en_GB as YouTube language and country');
     // a service that loops (0.5.8): Repeat shows; the app says its setting (off) at once
@@ -619,11 +621,14 @@ async function appFrames() {
         const seeks = d.cmds('seek').length;
         await sleep(300); await hu.loopFn();                 // (an unchanged model redraws within 250 ms)
         assert.ok(!frame().vrect, 'no video while driving');
-        // Настройка от прежней версии не должна включать видео при движении.
+        // Видео в движении (Настройки): включено — картинка при 50 км/ч, выключено — снова podcast.
         hu.ctx.settings.set('video_driving', true);
         await sleep(300); await hu.loopFn();
-        assert.ok(!frame().vrect);
+        assert.ok(frame().vrect, 'video_driving on: video while driving');
+        assert.deepStrictEqual(d.cmds('video').slice(-1)[0], { cmd: 'video', on: true }, 'video_driving on: daemon told video on');
         hu.ctx.settings.set('video_driving', false);
+        await sleep(300); await hu.loopFn();
+        assert.ok(!frame().vrect, 'video_driving off: no video while driving');
         ['ov:rw', 'ov:play', 'ov:ff', 'ov:close'].forEach((k) => assert.ok(disp.pageTargets.some((t) => t.key === k && t.w > 120 && t.w < 300), 'podcast control ' + k + ': ' + keys()));
         assert.ok(disp.pageTargets.some((t) => t.key === 'ov:repeat'), 'podcast: Repeat in the header: ' + keys());
         disp.pageTargets.find((t) => t.key === 'ov:ff').run();
@@ -676,6 +681,22 @@ async function appFrames() {
     await sleep(50);
     assert.ok(frame().types.indexOf(14) >= 0, 'leaving the player sends DROP_VIDEO');
     await lastIs(d, { cmd: 'video', on: false }, 'and tells the daemon video off');
+    if (own) {
+        // Настройки: строка «Видео в движении» переключает video_driving (и обратно)
+        await hu.loopFn();
+        disp.pageTargets.find((t) => t.key === 'rail:settings').run();
+        await sleep(50); await hu.loopFn();
+        const pref = disp.pageTargets.find((t) => t.key === 'pref:video_driving:true');
+        assert.ok(pref, 'settings: the «Видео в движении» switch: ' + keys());
+        pref.run();
+        assert.strictEqual(hu.ctx.settings.get('video_driving'), true, 'settings: Вкл turns video_driving on');
+        await hu.loopFn();
+        disp.pageTargets.find((t) => t.key === 'pref:video_driving:false').run();
+        assert.strictEqual(hu.ctx.settings.get('video_driving'), false, 'settings: Выкл turns it off again');
+        disp.onBack(true);
+        await hu.loopFn();
+        console.log('ok   settings: «Видео в движении» switch turns video_driving on and off');
+    }
     if (own) {
         await hu.loopFn();
         assert.ok(keys().indexOf('rail:player') >= 0, 'browsing while a video plays: Playing on the rail: ' + keys());
@@ -1486,7 +1507,8 @@ async function helloCaps() {
     ctl.on('up', () => m.setConnected(true)).on('down', () => m.setConnected(false)).on('msg', (x) => m.onMsg(x));
     ctl.connect();
     await until(() => d.cmds('hello').length, 2000, 'hello on connect');
-    assert.deepStrictEqual(d.got.map((x) => x.cmd).slice(0, 4), ['hello', 'status', 'auth_status', 'positions'], 'hello first (an old service answers it unknown and goes on)');
+    await until(() => d.cmds('positions').length, 2000, 'positions on connect');
+    assert.deepStrictEqual(d.got.map((x) => x.cmd).slice(0, 3), ['hello', 'status', 'positions'], 'hello first (an old service answers it unknown and goes on)');
     assert.deepStrictEqual(d.cmds('hello')[0], { cmd: 'hello', app: '0.4.0', lang: 'zh', region: 'CN' });
     // an old service: unknown cmd hello = no caps, not an error, a search in flight goes on
     assert.ok(m.search('old service'));

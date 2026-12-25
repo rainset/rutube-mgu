@@ -41,13 +41,21 @@ service.fetch = async (req) => {
     assert.strictEqual(shorts.shelves[0].shorts, true);
     const sent = [];
     const model = new Model((msg) => sent.push(msg));
-    model.connected = true;
+    model.setConnected(true);
     model.onMsg(home);
     assert(model.feeds.home.shelves[0].shorts && !model.feeds.home.shelves[0].grid);
     assert(!model.feeds.home.shelves[1].shorts);
     model.feed('section', 'shorts');
     model.onMsg(shorts);
     assert(model.feeds.section.shelves[0].grid);
+    const section = model.feeds.section;
+    model.setConnected(false);
+    model.setConnected(true);
+    assert(!sent.some(m => m.cmd === 'auth_status'));
+    assert.strictEqual(model.feeds.section, section);
+    model.onMsg({ ev: 'auth', state: 'signed_out' });
+    assert.strictEqual(model.feeds.section.items[0].id, id);
+    assert(model.feeds.home.shelves.length);
     // У одного ролика в поиске и Shorts разные обложки, даже если длина RGBA одинакова.
     service.thumbData = async (key, portrait) => Buffer.alloc(230400, portrait ? 1 : 2);
     for (const portrait of [true, false]) {

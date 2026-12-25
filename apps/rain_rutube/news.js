@@ -2,6 +2,7 @@
 // Показываем изменения серии один раз после обновления.
 const NOTES = {
     '0.1': ['Search videos'],
+    '0.2': ['Video while driving'],
 };
 const TITLE = 'What\'s new in RuTube {version}';
 

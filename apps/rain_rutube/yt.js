@@ -4,7 +4,7 @@
  *
  *   Ctl    the control socket /run/rain-rutube-d/ctl.sock: JSON lines, reconnects every 2 s.
  *          App -> daemon: search{q} thumb{id} play{id,rect:"WxH",fill,noUpscale} pause resume seek{ms} stop quality{quality} fill{on} video{on} status
- *                         auth_status auth sign_out feed{which:home|subs|wl|hist} channels channel{id} playlists playlist{id}
+ *                         auth sign_out feed{which:home|subs|wl|hist} channels channel{id} playlists playlist{id}
  *                         send_logs{app}: the service's recent log, redacted, to the developer
  *                         hello{app,lang,region?}: on connect, after the rest; the service's caps come back
  *                         health (cap health), related{id} (cap related)
@@ -224,7 +224,12 @@ class Model {
             this.auth = { state: String(m.state || 'signed_out'), code: m.code ? String(m.code) : null, url: typeof m.url === 'string' ? m.url : null, msg: m.msg ? String(m.msg) : null };
             if (this.notes && this.notes.summary && !this.notes.summary.loading) this.notes.summary = null;   // (YouTube's Ask is the account's: asked again)
             if (this.auth.state !== wasAuth) this.ask = null;   // (another account, or none: its Ask goes; said again unchanged: kept)
-            if (this.auth.state !== 'signed_in') { this.feeds = this.feeds.home ? { home: this.feeds.home } : {}; this.chans = null; this.chan = null; this.pls = null; this.plist = null; this._prune(); }   // signed out: nobody's feed left on screen
+            if (this.auth.state !== 'signed_in') {
+                // Главная и открытый раздел RUTUBE не зависят от состояния аккаунта.
+                for (const key of ['subs', 'wl', 'hist']) delete this.feeds[key];
+                this.chans = null; this.chan = null; this.pls = null; this.plist = null;
+                this._prune();
+            }
         } else if (m.ev === 'channels') {
             if (!this.chans) return;
             this.chans.loading = false;
