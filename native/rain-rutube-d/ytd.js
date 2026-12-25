@@ -27,13 +27,13 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.1.0';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.1.2';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
 const BUILT = '2026-11-29';
 // what `hello` says this build answers for real. The frozen names: health, related, hist (feed hist|liked), ytdlp,
 // remote, proxy, stream, download (library, download, remove, auto_download). A package adds its name here (through the integrator) once its command works
-const CAPS = ['proxy', 'loop'];
+const CAPS = ['proxy', 'loop', 'ru_diag'];
 const LANG_RE = /^[a-z]{2}$/, REGION_RE = /^[A-Z]{2}$/;   // hello's lang ("ru") and region ("RU")
 // the log relay (send_logs posts <REPORT_URL>/v1/report): the only place reports go. MGU_YT_REPORT_URL or opts.reportUrl override it
 const REPORT_URL = 'https://ridetube-logs.ridetube-relay.workers.dev';
@@ -2115,7 +2115,7 @@ Daemon.prototype.onLine = function (line) {
     case 'ytdlp': return typeof m.auto === 'boolean' ? this.setYtdlpAuto(m.auto) : this.sendYtdlp();
     case 'search': return this.search(m.q);
     case 'catalog': return this.catalogRu();
-    case 'thumb': return this.thumb(m.id);
+    case 'thumb': return this.thumb(m.id, m.portrait === true);
     case 'play': return this.play(m.id, m.rect, !!m.fill, m.at, m.quality, m.skip, undefined, m.noUpscale === true, m.next, m.subs === true ? this.hl || '-' : null);
     case 'pause': return this.pause();
     case 'resume': return this.resume();
@@ -2136,6 +2136,7 @@ Daemon.prototype.onLine = function (line) {
     case 'playlist': return this.account.playlist(m.id);
     case 'send_logs': return this.opts.reportUrl === REPORT_URL ? this.emit({ ev: 'logs_error', msg: 'closed' }) : this.sendLogs(m.app);
     case 'hello': return this.hello(m);
+    case 'ru_diag': return this.ruDiagnostics(m.clear === true);
     case 'health': return this.health();
     case 'related': return this.related(m.id);
     case 'comments': return this.comments(m.id, m.sort);
@@ -2985,6 +2986,64 @@ Daemon.prototype.known = function () {
     list(path.join(this.opts.cacheDir, 'thumbs')).concat(list(path.join(this.opts.cacheDir, 'ytdlp', 'info'))).forEach((n) => vid(n.split('.')[0]));
     return { secrets: secrets, titles: titles, ids: ids };
 };
+// Вкладка читает только локальные данные. Журнал ОС остаётся под управлением systemd.
+function ruMemory(file, key) {
+    try {
+        const m = new RegExp('^' + key + ':\\s+(\\d+) kB', 'm').exec(fs.readFileSync(file, 'utf8'));
+        return m ? Number(m[1]) * 1024 : null;
+    } catch (e) { return null; }
+}
+function ruBuffer(dir) {
+    if (!dir) return null;
+    let bytes = 0;
+    for (const id of list(dir).filter(isRu)) {
+        const base = path.join(dir, id);
+        try {
+            if (!fs.lstatSync(base).isDirectory()) continue;
+            for (const slot of ['0', '1']) {
+                const folder = path.join(base, slot);
+                if (!fs.existsSync(folder) || !fs.lstatSync(folder).isDirectory()) continue;
+                for (const name of list(folder)) {
+                    const st = fs.lstatSync(path.join(folder, name));
+                    if (st.isFile()) bytes += st.size;
+                }
+            }
+        } catch (e) { return null; } // смена фрагмента
+    }
+    return bytes;
+}
+Daemon.prototype.ruDiagnostics = function (clear) {
+    const file = path.join(this.opts.logDir, 'ytdec.log');
+    let decoder = [], error = null, fd;
+    try {
+        const flags = clear ? fs.constants.O_WRONLY : fs.constants.O_RDONLY;
+        fd = fs.openSync(file, flags | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+        const st = fs.fstatSync(fd);
+        if (!st.isFile() || st.nlink !== 1 || st.uid !== process.getuid()) throw new Error('unsafe');
+        if (clear) fs.ftruncateSync(fd, 0);
+        else {
+            const len = Math.min(st.size, 32768), b = Buffer.alloc(len);
+            fs.readSync(fd, b, 0, len, st.size - len);
+            decoder = b.toString('utf8').split('\n').slice(len < st.size ? 1 : 0).filter(Boolean);
+        }
+    } catch (e) {
+        if (e.code !== 'ENOENT') error = clear ? 'Не удалось очистить журналы' : 'Журнал декодера недоступен';
+    } finally { if (fd !== undefined) fs.closeSync(fd); }
+    if (clear && !error) {
+        this.ring.length = 0;
+        this.audio.diag.length = 0;
+    }
+    const clean = rows => redactLog(rows.slice(-60).map(x => String(x).slice(0, 512)).join('\n'),
+        { titles: this.cur ? [this.cur.title] : [] }, 'local', this.opts.cacheDir)
+        .replace(/\b[a-f0-9]{32}\b/gi, '[video]').split('\n').filter(Boolean).slice(-60).reverse();
+    const rss = child => child && child.pid ? ruMemory('/proc/' + child.pid + '/status', 'VmRSS') : 0;
+    this.emit({ ev: 'ru_diag', version: VERSION, state: this.state, error, cleared: clear && !error,
+        total: ruMemory('/proc/meminfo', 'MemTotal'), available: ruMemory('/proc/meminfo', 'MemAvailable'),
+        service: process.memoryUsage().rss, fetcher: rss(this.fetcher), decoder: rss(this.child),
+        buffer: ruBuffer(this.ram), limit: this.ram ? this.opts.ramBudget : null,
+        logs: [clean(this.ring), clean(decoder), clean(this.audio.diag)] });
+};
+
 // health: health.js's lines, last in the log (lastBytes keeps the newest), through the same redaction as the rest
 Daemon.prototype.report = function (app, health) {
     const k = this.known(), salt = crypto.randomBytes(16).toString('hex');
@@ -3036,7 +3095,7 @@ Daemon.prototype.ruItems = function (rows, limit, broadcasts) {
             const item = { id: x.id, title: hudText(x.title) || 'RUTUBE', channel: hudText(x.author && x.author.name),
                 duration_s: Math.round(x.duration), meta: ['RUTUBE'] };
             if (x.is_livestream || x.is_live) { item.live = true; item.duration_s = 0; item.webOnly = true; }
-            if (x.duration > 1800 || x.is_licensed) item.webOnly = true;
+            if (x.is_licensed) item.webOnly = true;
             return item;
         });
     while (this.ruPics.size > 600) this.ruPics.delete(this.ruPics.keys().next().value);
@@ -3095,14 +3154,15 @@ Daemon.prototype.homeRu = async function (which = 'home', section = '') {
             }
         }
         let rows = state.feed.resources;
-        if (section === 'shorts') rows = rows.filter((r) => r.object_id === 'shorts_recom' || r.name === 'Shorts');
+        const isShorts = (r) => r && (r.object_id === 'shorts_recom' || r.name === 'Shorts');
+        if (section === 'shorts') rows = rows.filter(isShorts);
         if (section === 'live') {
             const tabs = rows.find((r) => r.items && r.items.some((x) => x.tab_name));
             if (tabs) rows = tabs.items.map((x) => ({ name: x.tab_name, items: x.childs }));
         }
         const shelves = rows.filter((r) => r && r.name && Array.isArray(r.items) &&
             !(r.extra_params && r.extra_params.authorized) && !/^(subscriptions|continue-watching)/.test(r.object_id))
-            .map((r) => ({ title: hudText(r.name), items: this.ruItems(r.items, section === 'live' ? 32 : 12, true) }))
+            .map((r) => ({ title: hudText(r.name), shorts: isShorts(r), items: this.ruItems(r.items, section === 'live' ? 32 : 12, true) }))
             .filter((r) => r.items.length).slice(0, 24);
         if (!shelves.length) throw new Error('Нет открытых подборок');
         event.shelves = shelves;
@@ -3135,19 +3195,20 @@ Daemon.prototype.search = async function (q) {
     const ru = /^(?:ru|ру|rutube)\s+(.+)$/i.exec(q);
     return this.searchRu(q, ru ? ru[1] : q);
 };
-Daemon.prototype.thumb = async function (id) {
+Daemon.prototype.thumb = async function (id, portrait) {
     if (!isVid(id)) return this.emit({ ev: 'error', msg: 'bad id' });
+    portrait = portrait === true && isRu(id);
     let data;
-    try { data = await this.thumbData(id); } catch (e) {
+    try { data = await this.thumbData(id, portrait); } catch (e) {
         this.log('thumb ' + id + ': ' + e.message);
         return undefined; // no thumb: the app keeps its placeholder
     }
-    const wh = THUMB_SIZES[data.length];
+    const wh = portrait && data.length === 230400 ? [180, 320] : THUMB_SIZES[data.length];
     if (!wh) { this.log('thumb ' + id + ': ' + data.length + ' bytes, not 160x90 or 320x180 RGBA'); return undefined; }
     return this.emit({ ev: 'thumb', id: id, w: wh[0], h: wh[1], rgba: data.toString('base64') });
 };
 // id's thumb: the cached one, else fetched (thumb.js) and kept in thumbs/ (a download's stays there, offline too)
-Daemon.prototype.thumbData = async function (id) {
+Daemon.prototype.thumbData = async function (id, portrait) {
     const cover = this.ruCovers && this.ruCovers.get(id);
     if (cover || (this.ruIcons && this.ruIcons.has(id))) {
         const url = cover || this.ruIcons.get(id);
@@ -3156,15 +3217,16 @@ Daemon.prototype.thumbData = async function (id) {
         this.thumbQ[i] = task.catch(() => {});
         return task;
     }
-    const tdir = path.join(this.opts.cacheDir, 'thumbs'), tf = path.join(tdir, id + '.rgba');
-    const read = (f) => readFetchFile(f, (n) => !!THUMB_SIZES[n]);   // the video folder's is the fetch uid's
-    let data = read(path.join(this.opts.cacheDir, id, 'thumb.rgba')) || read(tf);
+    // 180×320 и 320×180 занимают одинаковое число байтов. Кеши должны быть раздельными.
+    const tdir = path.join(this.opts.cacheDir, 'thumbs'), tf = path.join(tdir, id + (portrait ? '.shorts.rgba' : '.rgba'));
+    const read = (f) => readFetchFile(f, (n) => portrait ? n === 230400 : !!THUMB_SIZES[n]);
+    let data = (!portrait && read(path.join(this.opts.cacheDir, id, 'thumb.rgba'))) || read(tf);
     if (data) return data;
     // at most 3 helpers at once: each is a Node 22 process, and a page asks for 20 thumbs
     const i = this.thumbN++ % this.thumbQ.length;
     const pic = isRu(id) && this.ruPics && this.ruPics.get(id);
     if (isRu(id) && !pic) throw new Error('RUTUBE: нет обложки');
-    const p = this.thumbQ[i].then(() => this.thumbFetch(pic ? ['--rutube', pic] : [id], 230400));
+    const p = this.thumbQ[i].then(() => this.thumbFetch(pic ? [portrait ? '--rutube-shorts' : '--rutube', pic] : [id], 230400));
     this.thumbQ[i] = p.catch(() => {});
     data = await p;
     try { mkdirp(tdir); fs.chmodSync(tdir, 0o700); fs.writeFileSync(tf, data, { mode: 0o600 }); this.pruneThumbs(tdir); } catch (e) { this.log('thumb cache: ' + e.message); }
@@ -3194,6 +3256,103 @@ Daemon.prototype.pruneThumbs = function (tdir) {
     names.map((n) => { try { return { n: n, t: fs.statSync(path.join(tdir, n)).mtime.getTime() }; } catch (e) { return { n: n, t: 0 }; } })
         .sort((x, y) => y.t - x.t).slice(this.opts.thumbMax)
         .forEach((x) => { try { fs.unlinkSync(path.join(tdir, x.n)); } catch (e) { /* gone */ } });
+};
+
+// У MediaPlayer и ytdec собственные часы внутри фрагмента. Для приложения
+// время остаётся непрерывным, включая перемотку за пределы текущего буфера.
+function localMs(c, ms) { return c && c.ru ? Math.max(0, ms - c.ru.start) : ms; }
+function audioFile(c, head) { return path.join(c.ru ? c.vdir : c.dir, head ? 'audio.head.m4a' : 'audio.m4a'); }
+
+Daemon.prototype.startRu = async function (c, ms) {
+    if (!this.ram) throw new Error('RUTUBE: не подключён буфер в оперативной памяти');
+    const dir = path.join(this.ram, c.id);
+    this.rmTree(dir);
+    mkdirp(dir);
+    fs.chmodSync(dir, VIDEO_DIR_MODE);
+    this.chownFetch(dir);
+    const child = this.spawnJob(['fetch', '--cache-dir', this.ytc(), '--height', String(c.height),
+        '--stream', '30000,0', '--video-dir', dir, '--start-ms', String(ms)].concat(this.pyzArgs(), ['--', c.id, dir]));
+    this.fetcher = child;
+    this.preparing = c.id;
+    child.stdin.on('error', () => {}); // закрытие обработано ниже
+    child.stderr.resume();
+    const lines = readline.createInterface({ input: child.stdout });
+    const first = new Promise((resolve, reject) => {
+        let ready = false;
+        const fail = (why) => {
+            if (!ready) reject(new Error(why));
+            else if (c.ru && c.ru.end < c.ru.total && child === this.fetcher) {
+                c.ruError = c.ruError || why;
+                if (c.ruWaiting) this.failPlayback(c.ruError).catch(e => this.log(e));
+            }
+        };
+        child.on('error', e => fail(e.message));
+        child.on('close', () => {
+            if (!c.ruNext) fail('RUTUBE: поток прерван');
+            if (child === this.fetcher) this.fetcher = this.preparing = null;
+        });
+        lines.on('line', line => {
+            if (child !== this.fetcher || c.gen !== this.gen) return;
+            let m;
+            try { m = JSON.parse(line); } catch (e) { return; }
+            if (m.ev === 'error') return fail(String(m.msg));
+            if (m.ev === 'meta') c.title = String(m.title || c.id);
+            if (m.ev !== 'ru_window') return;
+            if (![m.start, m.end, m.total].every(Number.isSafeInteger) || m.start < 0 || m.end <= m.start ||
+                m.end > m.total || m.slot !== (ready ? 1 - c.ru.slot : 0) || c.ruNext ||
+                (ready && (m.start !== c.ru.end || m.total !== c.ru.total))) return fail('RUTUBE: ошибка буфера');
+            c.ruNext = m;
+            if (!ready) {
+                ready = true;
+                this.useRuWindow(c);
+                resolve(null);
+            } else if (c.ruWaiting) this.advanceRu(c).catch(e => this.log(e));
+        });
+    });
+    return first;
+};
+
+Daemon.prototype.useRuWindow = function (c) {
+    c.ru = c.ruNext;
+    c.ruNext = null;
+    c.durationMs = c.ru.total;
+    c.vdir = path.join(this.ram, c.id, String(c.ru.slot));
+    c.stored = 'ram';
+    this.fullReady = true;
+    this.fetchedMs = Infinity;
+    if (c.ru.end < c.ru.total) this.fetcher.stdin.write('next\n');
+};
+
+Daemon.prototype.advanceRu = async function (c) {
+    if (c.gen !== this.gen) return;
+    if (c.ruError) return this.failPlayback(c.ruError);
+    if (!c.ruWaiting) {
+        this.ticking = false;
+        this.killYtdec();
+        c.ruWaiting = true;
+        this.restart = { ms: c.ru.end, height: c.height, paused: false };
+        c.release = this.audio.release().catch(e => this.log(e));
+        if (!c.ruNext) this.setState('preparing');
+    }
+    if (!c.ruNext) return;
+    c.ruWaiting = false;
+    try {
+        await c.release;
+        if (c.gen !== this.gen) return;
+        this.useRuWindow(c);
+        this.elapsed = c.ru.start;
+        this.sawPlay = false;
+        this.settle = null;
+        this.deaths = 0;
+        await this.startAudio(audioFile(c), c.gen);
+        if (c.gen !== this.gen) return this.audio.release();
+        this.lastTickAt = Date.now();
+        this.ticking = true;
+        this.spawnYtdec(null);
+        this.setState('playing');
+    } catch (e) {
+        if (c.gen === this.gen) await this.failPlayback(e.message);
+    }
 };
 
 // ---- playback
@@ -3243,7 +3402,7 @@ Daemon.prototype.play = async function (id, rect, fill, at, quality, skip, resto
     this.settle = null;
     this.fullReady = true;
     let headMs = null;
-    if (!isPlayable(dir)) {
+    if (isRu(id) || !isPlayable(dir)) {
         this.fullReady = false;
         this.setState('preparing');
         this.pruneRam([]);   // the last video's window first: its RAM is this one's
@@ -3254,7 +3413,7 @@ Daemon.prototype.play = async function (id, rect, fill, at, quality, skip, resto
                 const x = this.extracting;   // its lookup is nearly there: wait for it rather than redo it
                 if (x && x.id === id) await withTimeout(x.done, 8000, 'prefetch').catch(() => undefined);
                 if (gen !== this.gen) return undefined;
-                headMs = await this.fetchVideo(id, dir, k ? 'retry' : undefined);
+                headMs = isRu(id) ? await this.startRu(this.cur, own.ms) : await this.fetchVideo(id, dir, k ? 'retry' : undefined);
                 break;
             } catch (e) {
                 if (gen !== this.gen) return undefined;
@@ -3304,7 +3463,7 @@ Daemon.prototype.play = async function (id, rect, fill, at, quality, skip, resto
             this.setState('paused');
             return undefined;
         }
-        await this.startAudio(path.join(this.cur.dir, this.head ? 'audio.head.m4a' : 'audio.m4a'), gen);
+        await this.startAudio(audioFile(this.cur, this.head), gen);
     } catch (e) {
         if (gen !== this.gen) return this.audio.release();
         return this.failPlayback(e.message);
@@ -3632,6 +3791,7 @@ Daemon.prototype.failPlayback = async function (msg) {
     this.killYtdec();
     await Promise.all([this.audio.release(), this.stopFetch()]);
     if (g !== this.gen) return;   // a new video (or a stop) came in meanwhile: the error was the old one's
+    if (this.cur && isRu(this.cur.id)) this.pruneRam([]);
     this.setState('error');
     // offline: no uplink lease, or the network's own words (the app then points to the downloads)
     const offline = !fs.existsSync(this.opts.leaseFile) || NET_RE.test(msg);
@@ -3660,6 +3820,7 @@ Daemon.prototype.stop = async function (reason) {
     this.killCaptions();
     await Promise.all([this.audio.release(), this.stopFetch()]);
     if (g !== this.gen) return;   // another stop or a play came in while this one waited: the late tail would wipe it
+    if (this.cur && isRu(this.cur.id)) this.pruneRam([]);
     if (reason) {
         this.setState(reason);
         if (this.pos) this.sendPositions();
@@ -3782,7 +3943,7 @@ Daemon.prototype.replayFile = async function (why, me) {
     try {
         await this.audio.release();
         if (gone()) return;
-        await this.startAudio(path.join(this.cur.dir, this.head ? 'audio.head.m4a' : 'audio.m4a'), gen);
+        await this.startAudio(audioFile(this.cur, this.head), gen);
     } catch (e) {
         if (!gone()) await this.failPlayback(why + ': ' + e.message);
         return;
@@ -3799,7 +3960,7 @@ Daemon.prototype.replayFile = async function (why, me) {
     this.stoppedAt = null;
     this.settle = { ms: at, until: Date.now() + 3000 };
     this.lastTickAt = Date.now(); // the clock extrapolates from here, not from before the stop
-    await this.audio.seek(at);
+    await this.audio.seek(localMs(this.cur, at));
 };
 // `loop` on, the audio at its end: the same video again from 0 with nothing torn down. The player stopped at the file's
 // end, so this is a stop mid-file held at 0 (seek keeps stoppedAt) and started again there (replayAt: a new connection,
@@ -3809,6 +3970,10 @@ Daemon.prototype.replayFile = async function (why, me) {
 Daemon.prototype.loopAgain = function () {
     const c = this.cur;
     if (!c || this.state !== 'playing' || this.head || !this.fullReady || this.restart) return false;
+    if (c.ru && c.ru.start) {
+        this.seek(0).catch(e => this.log(e));
+        return true;
+    }
     this.log('loop ' + c.id + ': again from 0');
     // the pass watched to its end: kept (done) and told to the History before the clock goes back; the next watchtime
     // range starts at 0 (left at the end, it would run backwards: st past et)
@@ -3829,6 +3994,11 @@ Daemon.prototype.seek = async function (ms) {
     if (this.waiting()) return;
     if (this.state !== 'playing' && this.state !== 'paused') return;
     if (this.total) ms = Math.min(ms, Math.max(0, this.total - 1000));
+    const c = this.cur;
+    if (c && c.ru && (ms < c.ru.start || ms >= c.ru.end)) {
+        const restore = { ms, paused: this.paused, height: c.height, restore: true };
+        return this.play(c.id, c.rect, c.fill, null, c.height, c.skip, restore, c.noUpscale, c.next, c.subs);
+    }
     this.elapsed = ms;
     this.lastProgress = Date.now(); this.played = 0;
     this.lastTickAt = Date.now();
@@ -3845,7 +4015,7 @@ Daemon.prototype.seek = async function (ms) {
     if (this.head && !this.switching && ms > this.head.ms - this.opts.headMarginMs) return this.waitFull(ms);
     this.checkBuffering();
     if (this.stoppedAt !== null && this.stoppedAt !== undefined) { this.stoppedAt = ms; return undefined; } // resume() replays there
-    await this.audio.seek(ms);
+    await this.audio.seek(localMs(this.cur, ms));
 };
 Daemon.prototype.setVideo = function (on) {
     this.videoOn = on;
@@ -3885,6 +4055,7 @@ Daemon.prototype.refetch = async function (quality, h) {
 Daemon.prototype.onTime = function (v) {
     if (!this.ticking || !v || typeof v.elapsed !== 'number') return;
     if (!(v.total > 1)) return; // {elapsed:0,total:1} right after playFile
+    if (this.cur && this.cur.ru) v = { elapsed: this.cur.ru.start + v.elapsed, total: this.cur.durationMs };
     if (this.tickWaiter) { this.tickWaiter(); return; } // resume(): the restarted file plays, its setTime can follow
     if (this.replayingNow()) return; // replayAt: the file restarts at 0, our setTime is still to come
     if (this.switching) return; // the restart's times
@@ -3906,7 +4077,7 @@ Daemon.prototype.onTime = function (v) {
         return;
     }
     if (this.restart) { // the play's start: where it was left (or the quality restart's place), paused if asked meanwhile
-        const r = this.restart, at = Math.floor(r.ms) || 0;
+        const r = this.restart, at = this.cur.ru && r.ms === this.cur.ru.start ? 0 : Math.floor(r.ms) || 0;
         this.restart = null;
         (at > 0 ? this.seek(at) : Promise.resolve()).then(() => (r.paused && this.state === 'playing' ? this.pause() : undefined))
             .catch((e) => this.log('resume at: ' + e));
@@ -3925,7 +4096,7 @@ Daemon.prototype.onTime = function (v) {
     }
     this.savePos(false);
     if (this.cur.track && Date.now() - this.cur.track.at > 60000) this.ping(this.cur, true);
-    this.toYtdec('clock ' + v.elapsed + ' ' + monoMs());
+    this.toYtdec('clock ' + localMs(this.cur, v.elapsed) + ' ' + monoMs());
     this.feedPos(v.elapsed, false);
     this.catchUp(v.elapsed);
     this.checkBuffering();
@@ -3952,6 +4123,11 @@ Daemon.prototype.onPlayerState = function (v) {
     // stopped mid-file (seen after a PLAY sent while playing): hold as paused, resume restarts it there.
     if (v === 'PLAYER_STATE_STOP' && this.sawPlay) {
         this.sawPlay = false;
+        const ru = this.cur && this.cur.ru;
+        if (ru && ru.end < ru.total && ru.end - this.elapsed < 4000) {
+            this.advanceRu(this.cur).catch(e => this.log(e));
+            return;
+        }
         if (!this.total || this.total - this.elapsed < 4000) {
             if (this.loop && this.loopAgain()) return;
             this.log('audio ended');
@@ -4015,7 +4191,7 @@ Daemon.prototype.retryUnplayable = async function (msg) {
             this.head = null;
             try { fs.unlinkSync(path.join(this.cur.dir, 'audio.head.m4a')); } catch (e) { /* gone */ }
         }
-        await this.startAudio(path.join(this.cur.dir, this.head ? 'audio.head.m4a' : 'audio.m4a'), gen);
+        await this.startAudio(audioFile(this.cur, this.head), gen);
     } catch (e) {
         if (gen === this.gen) { this.switching = false; await this.failPlayback(msg); }
         return;
@@ -4095,7 +4271,7 @@ Daemon.prototype.spawnYtdec = function (seekMs) {
     readline.createInterface({ input: child.stdout }).on('line', (l) => this.guard(() => this.onYtdecLine(child, l)));
     this.ytdecKnew = this.fetchedMs;   // its index at the start: the video fetched so far
     this.videoBehind = seekMs !== null && seekMs + 1000 >= this.fetchedMs;
-    if (seekMs !== null) this.toYtdec('seek ' + seekMs);
+    if (seekMs !== null) this.toYtdec('seek ' + localMs(c, seekMs));
     if (this.paused || this.headWait) this.toYtdec('pause');
     if (!this.videoOn) this.toYtdec('video 0');
     this.log('ytdec ' + args.join(' ') + (seekMs !== null ? ' (restart at ' + seekMs + ')' : ''));
@@ -4106,10 +4282,10 @@ Daemon.prototype.spawnYtdec = function (seekMs) {
 // there, which reads all of it; past the video fetched: the seek now, a new ytdec at the clock once it is (checkBuffering)
 Daemon.prototype.ytdecSeek = function (ms) {
     if (!this.child) return;
-    if (ms + 1000 < this.ytdecKnew) { this.toYtdec('seek ' + ms); return; }
+    if (ms + 1000 < this.ytdecKnew) { this.toYtdec('seek ' + localMs(this.cur, ms)); return; }
     if (ms + 1000 < this.fetchedMs) { this.killYtdec(); this.spawnYtdec(ms); return; }
     this.videoBehind = true;
-    this.toYtdec('seek ' + ms);
+    this.toYtdec('seek ' + localMs(this.cur, ms));
 };
 Daemon.prototype.toYtdec = function (line) {
     if (!this.child) return;

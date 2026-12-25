@@ -1999,7 +1999,8 @@ function zhGlyphs() {
     assert.deepStrictEqual(gaps, [], 'Chinese characters missing from ridetube-zh-CN.json');
     console.log('ok   every Chinese character of the catalog is in the atlas');
 }
-Promise.resolve().then(zhGlyphs).then(clientAndModel).then(helloCaps).then(wp5Model).then(wp10Unit).then(appFrames).then(logsModel).then(channelSearch).then(extrasModel).then(subsModel).then(() => process.exit(0), (e) => { console.error('FAIL', e); process.exit(1); });
+if (process.argv.includes("--search-only")) wp10Unit();
+else Promise.resolve().then(zhGlyphs).then(clientAndModel).then(helloCaps).then(wp5Model).then(wp10Unit).then(appFrames).then(logsModel).then(channelSearch).then(extrasModel).then(subsModel).then(() => process.exit(0), (e) => { console.error('FAIL', e); process.exit(1); });
 
 // ======== WP10 Search page (apps/rain_rutube/search.js): the rail's Search, Type a search (parked only), the
 // recent searches (10, newest first, in the settings), Clear, Menu, then the results
@@ -2013,15 +2014,17 @@ function wp10Unit() {
     const page = require('../../apps/rain_rutube/search')({ settings, legacy, model, t: id, whole: id, message: (k, v) => k.replace(/\{(\w+)\}/g, (_, n) => v[n]),
         moving: () => moving, type: () => typed++, run: (q) => ran.push(q), menu: () => ran.push('MENU'), flash: (s) => flashed.push(s), changed: () => changed++, glyphs: () => ({ KEYS: X, ALL: X, X }) });
     assert.deepStrictEqual([page.list(), store.recent], [['old one', 'old two'], ['old one', 'old two']], '0.4\'s recent.json taken over once (bad rows dropped), into the settings');
-    const ids = () => page.sections((x) => x)[0].items.map((r) => r.id);
-    assert.deepStrictEqual(ids(), ['::type', '::rutube', '::menu', '::recent0', '::recent1', '::clear'], 'Type a search, Menu, the recents, Clear');
-    page.sections((x) => x)[0].items[5].act();
-    assert.deepStrictEqual([page.list(), store.recent, changed, ids()], [[], [], 1, ['::type', '::rutube', '::menu']], 'Clear: none left (saved, the HMI menu told), no Clear tile');
-    assert.strictEqual(page.sections((x) => x).length, 1, 'empty: no search yet, the row alone');
+    const landing = () => page.sections((x) => x, true);
+    assert.deepStrictEqual(landing().map((row) => row.searchRow), ['bar', 'history', 'recent', 'recent']);
+    assert.deepStrictEqual(landing()[0].items.map((item) => item.id), ['::type', '::menu']);
+    assert.deepStrictEqual(landing().slice(2).map((row) => row.items[0].title), ['old one', 'old two']);
+    landing()[1].items[0].act();
+    assert.deepStrictEqual([page.list(), store.recent, changed], [[], [], 1]);
+    assert.deepStrictEqual(landing().map((row) => row.searchRow), ['bar', 'empty']);
     for (let i = 0; i < 12; i++) page.add('q' + i);
     page.add('Q3');
     assert.deepStrictEqual(store.recent, ['Q3', 'q11', 'q10', 'q9', 'q8', 'q7', 'q6', 'q5', 'q4', 'q2'], 'at most 10, newest first, one row per search (case aside)');
-    page.sections((x) => x)[0].items[4].act();
+    landing()[3].items[0].act();
     assert.deepStrictEqual(ran, ['q11'], 'a recent pressed runs it');
     // typing: parked, the keyboard; driving, why not (the keyboard never asked)
     const typeTile = () => page.sections((x) => x)[0].items[0];
@@ -2031,7 +2034,7 @@ function wp10Unit() {
     assert.strictEqual(typeTile().sub, 'Typing works only while parked', 'driving: the tile says why');
     typeTile().act();
     assert.deepStrictEqual([typed, flashed], [2, []], 'driving: the press goes to type(), which says why (main.js, the frame test)');
-    page.sections((x) => x)[0].items[2].act();
+    landing()[0].items[1].act();
     assert.strictEqual(ran.slice(-1)[0], 'MENU', 'Menu: the HMI menu');
     // the results row: searching, an error, nothing found, results (shown() applied)
     const second = () => page.sections((r) => r.filter((x) => !x.hide))[1];

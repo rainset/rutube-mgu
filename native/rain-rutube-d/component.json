@@ -1,7 +1,7 @@
 {
   "id": "rain-rutube-d",
   "kind": "tool",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "license": "GPL-3.0-or-later",
   "title": "RuTube service",
   "description": "ID7. Экспериментальная сборка с поддержкой открытых записей RUTUBE.",

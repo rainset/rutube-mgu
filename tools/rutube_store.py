@@ -10,14 +10,14 @@ from release import ROOT, sha256, artifact, strip_sdk, node22, NODE22, NODE22_EN
 
 root = Path(ROOT)
 service = root / 'native/rain-rutube-d'
-out = root / 'dist/release-0.1.0'
 base = 'https://github.com/rainset/rutube-mgu/releases/download/catalog/'
 source = Path(sys.argv[1])
 if sha256(source) != '8f9cda09c75867e0960a786fadd5e37b2469b4553bce3443789baa1a75cb9466':
     sys.exit('Требуется исходный архив jap-ridetube-d@0.5.15.tgz')
 subprocess.run([sys.executable, 'kit/tools/build.py', '--store', 'rain_rutube'], cwd=root, check=True)
-out.mkdir(parents=True, exist_ok=True)
 app = json.loads((root/'apps/rain_rutube/app.json').read_text())
+out = root / ('dist/release-' + app['version'])
+out.mkdir(parents=True, exist_ok=True)
 appfile = out / ('rain_rutube@' + app['version'] + '.tgz')
 strip_sdk(root/'dist'/appfile.name, appfile, 0)
 icon = 'rain_rutube.png'

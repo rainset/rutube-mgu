@@ -1,0 +1,49 @@
+name: RuTube 0.1.2
+on:
+  push:
+    tags: [v0.1.2]
+
+permissions: {}
+
+jobs:
+  publish:
+    if: github.repository == 'rainset/rutube-mgu'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Проверка и сборка для ID7
+        run: |
+          node native/rain-rutube-d/test/test_rutube.js
+          node kit/tools/test_ridetube.js --search-only
+          node native/rain-rutube-d/test/test_ru_diagnostics.js
+          test "$(node -p "require('./apps/rain_rutube/app.json').version")" = 0.1.2
+          test "$(node -p "require('./native/rain-rutube-d/component.json').version")" = 0.1.2
+          test "$(node -p "require('./native/rain-rutube-d/ytd').VERSION")" = 0.1.2
+          mkdir -p dist
+          curl --retry 3 -fsSL 'https://github.com/JustAnotherPU/ridetube/releases/download/catalog/jap-ridetube-d@0.5.15.tgz' -o dist/upstream-service.tgz
+          curl --retry 3 -fsSL 'https://github.com/JustAnotherPU/mgu-apps/releases/download/catalog/jap-node22%4022.23.4.tgz' -o dist/jap-node22@22.23.4.tgz
+          python3 tools/rutube_store.py dist/upstream-service.tgz
+      - name: Публикация каталога
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat >dist/notes.md <<'EOF'
+          Потоковое воспроизведение открытых записей H.264/AAC до 720p. Снято ограничение в 30 минут. На границах фрагментов возможны паузы.
+
+          Вкладка «Система» показывает расход памяти и журналы с возможностью очистки. В разделе Shorts появилась вертикальная сетка, а история поиска отображается списком.
+
+          В MGU Store добавьте источник `rainset/rutube-mgu` и выберите **Releases**. Обновите приложение и сервис до 0.1.2. [Исходники версии 0.1.2](https://github.com/rainset/rutube-mgu/tree/v0.1.2).
+
+          Экспериментальная сборка для iDrive 7. Сервис работает с правами root. Потоковый режим на автомобиле пока не проверен. Видео только на стоянке. Эфиры и защищённые записи не поддерживаются.
+          EOF
+          cd dist/release-0.1.2
+          gh release upload catalog rain_rutube@0.1.2.tgz rain-rutube-d@0.1.2.tgz --clobber
+          gh release download catalog --pattern '*@0.1.2.tgz' --pattern 'rain_rutube.png' --pattern 'jap-node22@22.23.4.tgz' --dir check
+          for file in *.tgz rain_rutube.png; do cmp "$file" "check/$file"; done
+          gh release upload catalog catalog.json --clobber
+          gh release edit catalog --title 'RuTube 0.1.2 · Экспериментальная сборка для iDrive 7' --notes-file ../notes.md

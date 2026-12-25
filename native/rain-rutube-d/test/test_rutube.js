@@ -1,6 +1,7 @@
 'use strict';
 const assert = require('assert');
 const { Daemon } = require('../ytd');
+const { Model } = require('../../../apps/rain_rutube/yt');
 const id = 'ab'.repeat(16);
 const service = Object.create(Daemon.prototype);
 service.log = () => {};
@@ -33,8 +34,33 @@ service.fetch = async (req) => {
     const home = await service.homeRu();
     assert.deepStrictEqual(home.shelves.map(x => x.title), ['Shorts', 'Кино']);
     assert.strictEqual(home.items.length, 2);
-    assert(home.items[1].webOnly);
-    assert.strictEqual((await service.homeRu('section', 'shorts')).items.length, 1);
+    assert(!home.items[1].webOnly);
+    assert(service.ruItems([{ ...video, is_licensed: true }], 1)[0].webOnly);
+    const shorts = await service.homeRu('section', 'shorts');
+    assert.strictEqual(shorts.items.length, 1);
+    assert.strictEqual(shorts.shelves[0].shorts, true);
+    const sent = [];
+    const model = new Model((msg) => sent.push(msg));
+    model.connected = true;
+    model.onMsg(home);
+    assert(model.feeds.home.shelves[0].shorts && !model.feeds.home.shelves[0].grid);
+    assert(!model.feeds.home.shelves[1].shorts);
+    model.feed('section', 'shorts');
+    model.onMsg(shorts);
+    assert(model.feeds.section.shelves[0].grid);
+    // У одного ролика в поиске и Shorts разные обложки, даже если длина RGBA одинакова.
+    service.thumbData = async (key, portrait) => Buffer.alloc(230400, portrait ? 1 : 2);
+    for (const portrait of [true, false]) {
+        assert(model.wantThumb(id, portrait));
+        const request = sent.pop();
+        assert.strictEqual(!!request.portrait, portrait);
+        model.onMsg(await service.thumb(request.id, request.portrait));
+        assert(!model.wantThumb(id, portrait));
+    }
+    const tall = model.thumbs['shorts:' + id], wide = model.thumbs[id];
+    assert.deepStrictEqual([tall.w, tall.h, tall.buf[0]], [180, 320, 1]);
+    assert.deepStrictEqual([wide.w, wide.h, wide.buf[0]], [320, 180, 2]);
+    assert.strictEqual(model.pending.size, 0);
     service.fetch = async (req) => {
         assert.strictEqual(req.url, 'https://rutube.ru/feeds/live/');
         return page([{ items: [{ tab_name: 'ТВ', childs: [{ id, is_livestream: true }] }] }]);

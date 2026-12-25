@@ -3,6 +3,7 @@ import json
 import re
 import shutil
 import struct
+import sys
 import urllib.request
 from fractions import Fraction
 from pathlib import Path
@@ -35,9 +36,6 @@ def playlist(vid, height):
     if (info.get('video_id') != vid or not info.get('acl_access', {}).get('allowed')
             or any(info.get(k) for k in ('drm_token', 'is_adult', 'is_hidden', 'is_licensed'))):
         raise ValueError('Видео недоступно для этого плеера')
-    duration = info['duration'] / 1000
-    if not 0 < duration <= 1800:
-        raise ValueError('Поддерживаются записи до 30 минут')
     data, base = read(info['video_balancer']['m3u8'])
     lines = data.decode().splitlines()
     variants = []
@@ -54,11 +52,21 @@ def playlist(vid, height):
     text = data.decode()
     if '#EXT-X-ENDLIST' not in text or any('#EXT-X-' + k in text for k in ('KEY', 'MAP', 'DISCONTINUITY', 'BYTERANGE')):
         raise ValueError('Нужна открытая запись MPEG-TS без разрывов')
-    urls = [checked(urljoin(base, s)) for s in text.splitlines() if s and not s.startswith('#')]
-    if not 0 < len(urls) <= 1800:
-        raise ValueError('Некорректный плейлист')
+    segments, end, length = [], 0, None
+    for line in text.splitlines():
+        if line.startswith('#EXTINF:'):
+            length = round(float(line[8:].split(',')[0]) * 1000)
+        elif line and not line.startswith('#'):
+            if not length or not 0 < length <= 60000:
+                raise ValueError('Некорректная длительность сегмента')
+            end += length
+            segments.append((end, checked(urljoin(base, line))))
+            length = None
+    if not segments:
+        raise ValueError('Пустой плейлист')
+    duration = end / 1000
     meta = dict(id=vid, title=str(info['title'])[:200], channel=str((info.get('author') or {}).get('name') or '')[:100], duration_s=duration)
-    return meta, w, h, urls
+    return meta, w, h, segments
 
 
 def packets(data):
@@ -135,8 +143,8 @@ def convert(rt, folder, meta, w, h, urls):
     with (folder/'audio.m4a.part').open('wb') as audio, (folder/'video.h264.part').open('wb') as video, (folder/'index.bin').open('wb') as idx:
         audio.write(rt.box(b'ftyp', b'M4A \x00\x00\x02\x00M4A isomiso2') + rt.box(b'mdat'))
         idx.write(bytes(rt.HDR.size))
-        for n, url in enumerate(urls):
-            if shutil.disk_usage(folder).free < rt.MIN_FREE + (16 << 20) or audio.tell()+video.tell() > 384 << 20:
+        for url in urls:
+            if shutil.disk_usage(folder).free < (20 << 20) or audio.tell()+video.tell() > 80 << 20:
                 raise ValueError('Недостаточно места или превышен лимит кэша')
             data = read(url, 16 << 20)[0]
             for kind, pts, payload in samples(data):
@@ -160,7 +168,6 @@ def convert(rt, folder, meta, w, h, urls):
                 video.write(payload)
                 last = max(last, ms)
                 count += 1
-            rt.emit(ev='audio', pct=round(100*(n+1)/len(urls)))
         if not count or not config:
             raise ValueError('Нет видео или звука')
         duration = finish_audio(rt, audio, config, sizes, meta)
@@ -172,15 +179,34 @@ def convert(rt, folder, meta, w, h, urls):
     rt.validate(folder/'index.bin', folder/'video.h264.part')
     for name in ('video.h264', 'audio.m4a'):
         (folder/(name+'.part')).replace(folder/name)
-    rt.emit(ev='audio_ready', bytes=(folder/'audio.m4a').stat().st_size)
-    rt.emit(ev='video', ms=last, frames=count, bytes=(folder/'video.h264').stat().st_size, pct=100)
-    rt.emit(ev='done')
 
 
 def fetch_ru(a, rt):
-    meta, w, h, urls = playlist(a.id, a.height)
-    folder = Path(a.dir)
-    (folder/'meta.json').write_text(json.dumps(meta), encoding='utf-8')
+    if not a.stream or not a.video_dir:
+        raise ValueError('Нет буфера в оперативной памяти')
+    meta, w, h, segments = playlist(a.id, a.height)
+    total = segments[-1][0]
+    target = min(max(0, a.start_ms), max(0, total - 1000))
+    i = next(i for i, (end, _) in enumerate(segments) if end > target)
+    base = segments[i-1][0] if i else 0
     rt.emit(ev='meta', **meta)
-    convert(rt, folder, meta, w, h, urls)
+    slot = 0
+    while i < len(segments):
+        folder = Path(a.video_dir)/str(slot)
+        if folder.exists():
+            shutil.rmtree(folder)
+        folder.mkdir(mode=0o711)
+        # Для старта нужен один сегмент. Далее готовим до 30 секунд вперёд.
+        urls = []
+        while i < len(segments):
+            end, url = segments[i]
+            urls.append(url)
+            i += 1
+            if base <= target or end - base >= 30000:
+                break
+        convert(rt, folder, dict(meta, duration_s=(end-base)/1000), w, h, urls)
+        rt.emit(ev='ru_window', slot=slot, start=base, end=end, total=total)
+        if i == len(segments) or sys.stdin.readline().strip() != 'next':
+            break
+        base, slot = end, 1-slot
     return 0

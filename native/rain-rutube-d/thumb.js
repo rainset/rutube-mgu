@@ -52,11 +52,16 @@ function fetchJpeg(host, where, lookup, via) {
 function thumbRgba(jpeg, w, h) {
     w = w || W; h = h || H;
     const img = decode(jpeg, { useTArray: true, formatAsRGBA: true, maxResolutionInMP: 4, maxMemoryUsageInMB: 64 });
+    // У Shorts встречаются и вертикальные JPEG, и горизонтальные с полями по краям.
+    // Вписываем центральный кадр в 9:16 без деформации, прочие картинки не меняем.
+    const scale = Math.min(img.width / w, img.height / h);
+    const sx = w < h ? scale : img.width / w, sy = w < h ? scale : img.height / h;
+    const left = (img.width - w * sx) / 2, top = (img.height - h * sy) / 2;
     const out = Buffer.alloc(w * h * 4);
     for (let y = 0; y < h; y++) {
-        const sy = Math.floor((y + 0.5) * img.height / h);
+        const row = Math.floor(top + (y + 0.5) * sy) * img.width;
         for (let x = 0; x < w; x++) {
-            const s = (sy * img.width + Math.floor((x + 0.5) * img.width / w)) * 4;
+            const s = (row + Math.floor(left + (x + 0.5) * sx)) * 4;
             const d = (y * w + x) * 4;
             out[d] = img.data[s]; out[d + 1] = img.data[s + 1]; out[d + 2] = img.data[s + 2]; out[d + 3] = 255;
         }
@@ -162,7 +167,8 @@ module.exports = { coverRgba, iconRgba, thumbRgba, uplinkLookup, avatarWhere };
 if (require.main === module) {
     const fail = (m) => { process.stderr.write('thumb: ' + m + '\n'); process.exit(1); };
     const a = process.argv.slice(2);
-    const cover = a[0] === '--rucover', icon = a[0] === '--ruicon', ru = cover || icon || a[0] === '--rutube';
+    const portrait = a[0] === '--rutube-shorts';
+    const cover = a[0] === '--rucover', icon = a[0] === '--ruicon', ru = cover || icon || portrait || a[0] === '--rutube';
     const pic = cover ? /^https:\/\/(pic\.rtbcdn\.ru)(\/promoitem\/[a-f0-9/-]+\/[a-f0-9]{32}\.png)$/.exec(a[1]) : icon ? /^https:\/\/(pic\.rtbcdn\.ru)(\/links\/[a-f0-9/-]+\/[a-f0-9]{32}\.svg)$/.exec(a[1]) : ru && /^https:\/\/(pic\.rtbcdn\.ru)(\/video\/[\w./-]+\.jpg)$/.exec(a[1]);
     if (ru && (!pic || pic[2].includes('..'))) fail('bad picture');
     const av = a[0] === '--avatar', id = av ? null : a[0], where = ru ? pic.slice(1) : av ? avatarWhere(a[1]) : ['i.ytimg.com', '/vi/' + id + '/mqdefault.jpg'];
@@ -170,6 +176,10 @@ if (require.main === module) {
     if (!ru && (av ? !where : !/^[A-Za-z0-9_-]{11}$/.test(id || ''))) fail(av ? 'bad avatar' : 'bad id');
     if (li > 0 && !a[li + 1]) fail('--lease needs a path');
     fetchJpeg(where[0], where[1], uplinkLookup(li > 0 ? a[li + 1] : undefined), proxy.fromEnv())
-        .then((jpeg) => { const b = cover ? coverRgba(jpeg) : icon ? iconRgba(jpeg.toString()) : av ? thumbRgba(jpeg, AV, AV) : thumbRgba(jpeg); process.stdout.write(b, () => process.exit(0)); })
+        .then((jpeg) => {
+            const b = cover ? coverRgba(jpeg) : icon ? iconRgba(jpeg.toString()) :
+                portrait ? thumbRgba(jpeg, H, W) : av ? thumbRgba(jpeg, AV, AV) : thumbRgba(jpeg);
+            process.stdout.write(b, () => process.exit(0));
+        })
         .catch((e) => fail(e.message));
 }

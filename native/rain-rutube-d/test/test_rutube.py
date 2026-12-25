@@ -40,21 +40,35 @@ class TestRu(unittest.TestCase):
                 if url == BASE+'master':
                     return b'#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=320x180,CODECS="avc1.4d400c, mp4a.40.2"\nclip.m3u8', url
                 return (d/url.split('/')[-1]).read_bytes(), url
+            requests = []
             def respond(req, timeout):
+                requests.append(req.full_url)
                 data, url = fake(req.full_url)
                 response = io.BytesIO(data)
                 response.url = url
                 return response
             with patch('urllib.request.build_opener') as opener, patch.object(rt, 'emit') as emit, patch.object(rt, 'fail', self.fail):
                 opener.return_value.open.side_effect = respond
-                self.assertEqual(rt.main(['fetch', '--cache-dir', tmp, '--height', '360', '--', VID, tmp]), 0)
-                self.assertEqual([x.kwargs['ev'] for x in emit.call_args_list][-3:], ['audio_ready', 'video', 'done'])
-                self.assertEqual(json.loads((d/'meta.json').read_text())['title'], 'Тест')
-            self.assertEqual(rt.validate(d/'index.bin', d/'video.h264'), 100)
-            for name in ('audio.m4a', 'video.h264'):
-                subprocess.run(['ffmpeg', '-v', 'error', '-xerror', '-i', name, '-f', 'null', '-'], cwd=d, check=True)
-            duration = subprocess.check_output(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', 'audio.m4a'], cwd=d)
-            self.assertAlmostEqual(float(duration), 4, delta=0.05)
+                args = ['fetch', '--cache-dir', tmp, '--height', '360', '--stream', '30000,0', '--video-dir', tmp]
+                def advance():
+                    self.assertEqual(emit.call_args.kwargs['ev'], 'ru_window')
+                    self.assertEqual(emit.call_args.kwargs['end'], 2000)
+                    self.assertNotIn(BASE+'clip1.ts', requests)
+                    return 'next\n'
+                with patch('sys.stdin.readline', side_effect=advance):
+                    self.assertEqual(rt.main(args + ['--', VID, tmp]), 0)
+                self.assertEqual(emit.call_args.kwargs, dict(ev='ru_window', slot=1, start=2000, end=4000, total=4000))
+                for slot in ('0', '1'):
+                    folder = d/slot
+                    self.assertEqual(rt.validate(folder/'index.bin', folder/'video.h264'), 50)
+                    for name in ('audio.m4a', 'video.h264'):
+                        subprocess.run(['ffmpeg', '-v', 'error', '-xerror', '-i', name, '-f', 'null', '-'], cwd=folder, check=True)
+                    duration = subprocess.check_output(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', 'audio.m4a'], cwd=folder)
+                    self.assertAlmostEqual(float(duration), 2, delta=0.15)
+                requests.clear()
+                self.assertEqual(rt.main(args + ['--start-ms', '2500', '--', VID, tmp]), 0)
+                self.assertNotIn(BASE+'clip0.ts', requests)
+                self.assertEqual(emit.call_args.kwargs['start'], 2000)
 
 
 if __name__ == '__main__':

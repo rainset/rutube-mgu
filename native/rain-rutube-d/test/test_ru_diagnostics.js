@@ -1,0 +1,34 @@
+'use strict';
+const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
+const { Daemon } = require('../ytd');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ru-diag-'));
+try {
+    const d = new Daemon({ logDir: dir, log: () => {} });
+    let event;
+    d.emit = m => { event = m; };
+    const read = clear => { d.onLine(JSON.stringify({ cmd: 'ru_diag', clear })); return event; };
+    const file = path.join(dir, 'ytdec.log'), other = path.join(dir, 'history');
+    fs.writeFileSync(other, 'keep');
+    assert.strictEqual(read().buffer, null);
+    d.ram = dir;
+    const slot = path.join(dir, 'a'.repeat(32), '0');
+    fs.mkdirSync(slot, { recursive: true });
+    fs.writeFileSync(path.join(slot, 'audio.m4a'), '12345');
+    fs.writeFileSync(file, 'decoder example\n');
+    d.audio.diag.push('audio example');
+    for (let i = 0; i < 80; i++) d.log('message ' + i);
+    d.log('error https://example.com/?token=PRIVATE Bearer PRIVATE');
+    const before = read('true');
+    assert.strictEqual(before.buffer, 5);
+    assert(before.service > 0 && !JSON.stringify(before).includes('PRIVATE'));
+    assert.deepStrictEqual(before.logs.map(x => x.length), [60, 1, 1]);
+    assert(read(true).cleared);
+    assert.deepStrictEqual(read().logs, [[], [], []]);
+    assert.strictEqual(fs.statSync(file).size, 0);
+    fs.unlinkSync(file);
+    fs.symlinkSync(other, file);
+    d.log('still here');
+    assert(read(true).error && event.logs[0].length === 1);
+    assert.strictEqual(fs.readFileSync(other, 'utf8'), 'keep');
+    console.log('RUTUBE diagnostics OK');
+} finally { fs.rmSync(dir, { recursive: true, force: true }); }

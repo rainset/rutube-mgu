@@ -2,7 +2,7 @@
   "id": "rain_rutube",
   "title": "RuTube",
   "description": "Неофициальный клиент RUTUBE для BMW MGU с iDrive 7. Экспериментальная версия для проверки на стоянке.",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "license": "GPL-3.0-or-later",
   "vendor": "custom",
   "loggingId": "RRT1",

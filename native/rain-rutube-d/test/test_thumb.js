@@ -34,6 +34,18 @@ function check(file, what) {
 
 check(jpeg(320, 180, 'a.jpg'), 'baseline 320x180');
 check(jpeg(480, 360, 'b.jpg'), 'baseline 480x360 resampled');
+// В центре широкого JPEG квадрат. На вертикальной карточке он должен остаться квадратом.
+const square = path.join(tmp, 'shorts.jpg');
+execFileSync(bin('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i',
+    'color=c=black:s=640x360,drawbox=x=264:y=124:w=112:h=112:color=white:t=fill',
+    '-frames:v', '1', '-q:v', '3', '-y', square]);
+const portrait = thumbRgba(fs.readFileSync(square), 180, 320);
+assert.strictEqual(portrait.length, 180 * 320 * 4);
+const white = (x, y) => portrait[(y * 180 + x) * 4] > 128;
+const spanX = Array.from({ length: 180 }, (_, x) => white(x, 160)).filter(Boolean).length;
+const spanY = Array.from({ length: 320 }, (_, y) => white(90, y)).filter(Boolean).length;
+assert(Math.abs(spanX - spanY) <= 1 && Math.abs(spanX - 100) <= 1);
+console.log('ok Shorts 9:16');
 const jt = bin('jpegtran');
 if (fs.existsSync(jt)) {
     const p = path.join(tmp, 'p.jpg');

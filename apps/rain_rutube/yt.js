@@ -46,7 +46,7 @@ const FEEDS = ['home', 'section', 'subs', 'wl', 'hist'];          // hist: Histo
 const FEED_MAX = 100;                // a feed's flat list (its pictures: as many as drawn, main.js's pool)
 const MOMENTS_AFTER_MS = 30000;      // the Ask moments of a video with no chapters: asked once it has played this long
 const SHELVES = 24, SHELF_MAX = 32;   // a feed's shelves, the videos in each
-const SIZES = ['160x90', '320x180']; // the thumb sizes the daemon sends
+const SIZES = ['160x90', '320x180', '180x320']; // the thumb sizes the daemon sends
 const PL_RE = /^[\w-]{2,64}$/, VID_RE = /^(?:[\w-]{11}|[a-f0-9]{32})$/;   // a playlist id (PL..., LL, OLAK5uy_...), a video id
 const isPl = (x) => typeof x === 'string' && PL_RE.test(x), isVid = (x) => typeof x === 'string' && VID_RE.test(x);
 const PL_MAX = 60, PL_ITEMS = 1000;   // the playlists shown, the videos of one (and of Watch later)
@@ -200,8 +200,9 @@ class Model {
             if (typeof m.rgba !== 'string' || !this._known(m.id)) return;
             const w = m.w === undefined ? 160 : m.w, h = m.h === undefined ? 90 : m.h, buf = Buffer.from(m.rgba, 'base64');
             if (SIZES.indexOf(w + 'x' + h) < 0 || buf.length !== w * h * 4) return;     // (stays asked: not asked again)
-            this.pending.delete(m.id);
-            this.thumbs[m.id] = { w, h, buf };
+            const key = w < h ? 'shorts:' + m.id : m.id;
+            this.pending.delete(key);
+            this.thumbs[key] = { w, h, buf };
         } else if (m.ev === 'state') {
             const was = this.state;
             this.state = String(m.state || 'idle');
@@ -272,7 +273,12 @@ class Model {
                 f.error = null; f.items = valid(m.items, m.which === 'wl' ? PL_ITEMS : FEED_MAX);
                 // shelves: none (an older daemon, or a playlist) = the flat list as a grid
                 f.shelves = (Array.isArray(m.shelves) ? m.shelves : []).filter((s) => s && typeof s === 'object')
-                    .map((s) => ({ title: String(s.title || ''), items: valid(s.items, SHELF_MAX) })).filter((s) => s.items.length).slice(0, SHELVES);
+                    .map((s) => {
+                        const shelf = { title: String(s.title || ''), items: valid(s.items, SHELF_MAX) };
+                        if (s.shorts || s.title === 'Shorts' || m.section === 'shorts') shelf.shorts = true;
+                        if (m.which === 'section' && m.section === 'shorts') shelf.grid = true;
+                        return shelf;
+                    }).filter((s) => s.items.length).slice(0, SHELVES);
                 if (!f.shelves.length) f.shelves = null;
                 this._prune();
             }
@@ -352,8 +358,9 @@ class Model {
     /** drop the thumbs (and the requests) of ids no list shows any more */
     _prune() {
         const ids = new Set(this._items().map((r) => r.id).concat(this._plThumbs()));
-        Object.keys(this.thumbs).forEach((id) => { if (!ids.has(id)) delete this.thumbs[id]; });
-        this.pending.forEach((id) => { if (!ids.has(id)) this.pending.delete(id); });
+        const keep = (key) => ids.has(key.replace(/^shorts:/, ''));
+        Object.keys(this.thumbs).forEach((key) => { if (!keep(key)) delete this.thumbs[key]; });
+        this.pending.forEach((key) => { if (!keep(key)) this.pending.delete(key); });
     }
     /** the chapter playing (its title), or null */
     chapter() {
@@ -366,10 +373,11 @@ class Model {
     /** a stream lookup ahead of a likely play (the daemon skips cached and fresh ones) */
     prefetch(id) { return this.connected && this._known(id) ? this.send({ cmd: 'prefetch', id }) : false; }
     /** the screens draw item id: its thumb asked once (until it comes, or the item goes), if not held; true when asked now */
-    wantThumb(id) {
-        if (this.thumbs[id] || this.pending.has(id) || !this.connected || !this._known(id)) return false;
-        if (!this.send({ cmd: 'thumb', id })) return false;
-        this.pending.add(id);
+    wantThumb(id, portrait) {
+        const key = portrait ? 'shorts:' + id : id;
+        if (this.thumbs[key] || this.pending.has(key) || !this.connected || !this._known(id)) return false;
+        if (!this.send(portrait ? { cmd: 'thumb', id, portrait: true } : { cmd: 'thumb', id })) return false;
+        this.pending.add(key);
         return true;
     }
     /** a search with no answer after ms: an error, never a screen waiting for ever */

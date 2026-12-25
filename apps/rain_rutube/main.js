@@ -93,7 +93,7 @@ const SEARCH_MS = 8000;                                  // a search with no ans
 const SUGGEST = ['Music', 'News', 'Cars', 'Podcasts', 'Comedy', 'Trailers'];
 const SLOTS = ['BTN_S1', 'BTN_S2', 'BTN_S3', 'BTN_S4', 'BTN_S5', 'BTN_S6'];
 const TABS = ['home', 'results'];
-const NAMES = { catalog: 'Каталог', section: 'Каталог', home: 'Home', subs: 'Subscriptions', wl: 'Watch later', pl: 'Playlists', list: 'Playlist', results: 'Search', hist: 'History', health: 'Health check', remote: 'Phone remote', library: 'Library' };
+const NAMES = { diagnostics: 'Диагностика', catalog: 'Каталог', section: 'Каталог', home: 'Home', subs: 'Subscriptions', wl: 'Watch later', pl: 'Playlists', list: 'Playlist', results: 'Search', hist: 'History', health: 'Health check', remote: 'Phone remote', library: 'Library' };
 const FEED_MS = 15000;                                   // a feed with no answer by then is an error on screen
 const SIGNIN_URL = 'https://www.google.com/device';
 const APP_VERSION = String(mgu.SPEC.version).split('-')[0];   // (a localized build's "0.3.12-zh.cn.4": the release's)
@@ -170,6 +170,7 @@ mgu.run({
         function show(m) {
             if (mode === 'clock' && m !== 'clock') clockSeen = true;
             if (m !== mode) { dirty = true; if (laid.mode === mode && laid.where[focusKey]) backKey[mode] = focusKey; }   // (a tile of this page)
+            if (m === 'diagnostics') { diag.reset(); diag.request(); }
             mode = m;
             if (m !== 'player' && m !== 'logs' && m !== 'clock' && m !== 'news' && m !== 'signin') browse = m; else if (m === 'player') wake();
             openFeed(); sync(); labels();
@@ -180,9 +181,11 @@ mgu.run({
         }
         let remote = null;   // the phone remote page (cap remote; below, with the other pages)
         ctl.on('up', () => { model.setConnected(true); openFeed(); changed(); });
-        ctl.on('down', () => { catalogTime = 0; model.setConnected(false); if (remote) remote.down(); changed(); });
+        ctl.on('down', () => { diag.reset(); catalogTime = 0; model.setConnected(false); if (remote) remote.down(); changed(); });
         ctl.on('msg', (m) => {
             model.onMsg(m);
+            if (mode === 'diagnostics' && m.ev === 'ru_diag') diag.receive(m);
+            if (mode === 'diagnostics' && m.ev === 'hello') diag.request();
             if (m.ev === 'hello') model.loop(repeatOn());   // Repeat holds per connection on the service: said again on each hello
             if (remote) remote.onMsg(m);
             if (m.ev === 'error') log.warn('rain-rutube-d: ' + m.msg);
@@ -210,10 +213,17 @@ mgu.run({
         // a short note over the page's foot for 4 s (a live tile pressed, typing pressed while driving)
         let note = null;
         const flash = (text) => { note = { text, until: Date.now() + 4000 }; dirty = true; };
-        let toResults = false;                       // a search just run: its results brought into view when they come
+        let toResults = false, searchLanding = true;
         const page = require('./search')({ settings, legacy: path.join(ctx.dataDir, 'recent.json'), model, t: translate, whole, message,
-            moving: () => noVideo(), type: () => typeSearch(true), run: (q) => search(q), menu: () => ui.open('MAIN'), flash,
-            changed: () => { showSlots(); dirty = true; }, glyphs: () => ({ KEYS, ALL, X: (cv, x, y, c) => xGlyph(cv, x, y, 22, c) }) });
+            moving: () => noVideo(), type: () => typeSearch(true), run: (q) => search(q), menu: () => ui.open('MAIN'),
+            changed: () => { showSlots(); vs('results').sy = 0; dirty = true; if (ctx.focus) ctx.focus('r:0:::type'); } });
+        function openSearch() {
+            searchLanding = true;
+            toResults = false;
+            vs('results').sy = 0;
+            show('results');
+            if (!page.list().length) typeSearch(true);
+        }
         let suggestions = SUGGEST.map(translate);
         const slots = () => { const recent = page.list(); return recent.concat(suggestions.filter((s) => recent.indexOf(s) < 0)).slice(0, SLOTS.length); };
         const showSlots = () => slots().forEach((s, i) => ui.text(SLOTS[i], s, 0, 'Text', { literal: true }));
@@ -221,6 +231,7 @@ mgu.run({
         function search(q, quiet) {
             q = String(q || '').trim();
             if (!q) return false;
+            searchLanding = false;
             page.add(q);
             showSlots();
             vs('results').sy = 0;
@@ -250,7 +261,7 @@ mgu.run({
         SLOTS.forEach((b, i) => ui.onClick(b, () => search(slots()[i])));
         ui.onClick('BTN_NOW', () => { show('player'); ui.open('VIEW'); });
         ui.onClick('BTN_CLOSE', () => { closeVideo(); info(); });
-        ui.onClick('BTN_RESULTS', () => { show('results'); ui.open('VIEW'); });
+        ui.onClick('BTN_RESULTS', () => { searchLanding = !model.q; show('results'); ui.open('VIEW'); });
         ui.onClick('BTN_HOME', () => { show('home'); ui.open('VIEW'); });
         let logsFrom = 'home';
         showSlots();
@@ -297,7 +308,7 @@ mgu.run({
         // stay: play it without showing the player (a steering-wheel skip while browsing, the sound playing on)
         function play(id, it, list, stay) {
             if (it && it.webOnly && !ctx.webPlayer) {
-                flash('Этот ролик доступен в веб-плеере RUTUBE');
+                flash(it.live ? 'Прямые эфиры пока не поддерживаются' : 'Лицензионное видео недоступно в этом плеере');
                 return;
             }
             if (it && it.live && !ctx.webPlayer) { flash(whole("Live videos can't be played yet")); return; }
@@ -428,7 +439,7 @@ mgu.run({
         ui.onClick('BTN_RW', () => model.skip(-10000));
         ui.onClick('BTN_FF', () => model.skip(10000));
         ui.onClick('BTN_LIST', () => show(mode === 'player' ? browse : 'player'));
-        if (ctx.onTab) ctx.onTab((i) => { if (i === 1) typeSearch(true); else if (i === 0) show('home'); });
+        if (ctx.onTab) ctx.onTab((i) => { if (i === 1) openSearch(); else if (i === 0) show('home'); });
         ui.onClick('BTN_FIND', () => ui.open('MAIN'));
         // where the kit runs the screen: no bar at all (the rail and the player's overlay do its jobs), so the
         // pages reach the screen's bottom; the HMI's own screen keeps all five
@@ -802,7 +813,9 @@ mgu.run({
         // edge (the rail): back to Subscriptions (a playlist's: to Playlists). Both put the controller back on the tile it left from
         if (ctx.onBack) ctx.onBack((edge) => {
             if (mode === 'player') { goBack(browse); return true; }
+            if (mode === 'results' && !searchLanding) { openSearch(); return true; }
             if (mode === 'section') { goBack('catalog'); return true; }
+            if (mode === 'diagnostics') { if (!diag.back()) goBack('home'); dirty = true; return true; }
             if (mode === 'catalog') { goBack('home'); return true; }
             if (mode === 'channel' && edge) { goBack(chanFrom); return true; }
             if (mode === 'list' && edge) { goBack('pl'); return true; }
@@ -947,6 +960,10 @@ mgu.run({
             ['catalog', 'Каталог', (cv, x, y, c) => {
                 for (const dx of [-16, 2]) for (const dy of [-16, 2]) cv.strokeRoundRect(x+dx, y+dy, 13, 13, 3, 3, c);
             }],
+            ['diagnostics', 'Система', (cv, x, y, c) => {
+                cv.strokeRoundRect(x-18, y-15, 36, 30, 7, 3, c);
+                cv.polyline([[x-12,y],[x-6,y],[x-2,y-8],[x+3,y+8],[x+7,y],[x+12,y]], 3, c);
+            }],
         ];
         // pages of later packages: mode -> draw(cv), dispatched by render
         const PAGES = {};
@@ -955,7 +972,7 @@ mgu.run({
         const railSel = () => (mode === 'section' ? 'catalog' : mode === 'results' ? 'search' : mode === 'channel' ? 'subs' : mode === 'list' ? 'pl' : mode === 'signin' ? 'home' : mode);   // the entry lit
         function drawRail(cv) {
             const sel = railSel(), bottom = H + (cv.own ? cv.extra : 0);
-            const rail = [RAIL[1], RAIL[2], RAIL[0]];
+            const rail = [RAIL[1], RAIL[2], RAIL[0], RAIL[3]];
             const items = cv.own && model.active() ? rail.concat([PLAYING]) : rail;
             // where the kit runs the screen the entries share the whole strip, top to bottom (20/11: Badre saw an empty band
             // above Search); under the HMI's tabs they start below them, as before
@@ -967,34 +984,38 @@ mgu.run({
                 cv.text(fit(cv, translate(name === 'Subscriptions' ? 'Subs' : name === 'Watch later' && dict.Later ? 'Later' : name === 'Library' && dict.Lib ? 'Lib' : name), 18, 90, { literal: true, font: on ? 'bold' : 'label' }), cx, cy + 34, 18, c, { literal: true, align: 'center', font: on ? 'bold' : 'label' });
                 const th = Math.min(84, Math.floor(pitch));     // (more entries: the targets as tall as the pitch, never overlapping)
                 if (cv.own) cv.target(16 + RX, cy + 4 - th / 2, 92, th, () => {
-                    if (m === 'search') { vs('results').sy = 0; show('results'); typeSearch(true); }
+                    if (m === 'search') openSearch();
                     else { if (m === 'home' || (m === 'catalog' && mode === m)) vs(m).sy = 0; show(m); }
                 }, 'rail:' + m, 16);
             });
         }
 
         // the tile the controller or the touchpad's pointer is on: a lighter card in a white frame, seen at a glance
-        const focusCard = (cv, x, y) => { cv.roundRect(x - 10, y - 10, TW + 20, TILE_H + 16, 18, '#333333'); cv.strokeRoundRect(x - 10, y - 10, TW + 20, TILE_H + 16, 18, 4, '#ffffff'); };
-        /* a tile: the 16:9 thumb, its length, two lines of title, the channel and the tile's meta (views, age) */
-        function drawTile(cv, r, x, y, key) {
+        const focusCard = (cv, x, y, w = TW, h = TILE_H) => {
+            cv.roundRect(x - 10, y - 10, w + 20, h + 16, 18, '#333333');
+            cv.strokeRoundRect(x - 10, y - 10, w + 20, h + 16, 18, 4, '#ffffff');
+        };
+        function drawTile(cv, r, x, y, key, row) {
             const cur = r.id === model.id && model.active();
-            if (key === focusKey) focusCard(cv, x, y);
-            const th = model.thumbs[r.id];
-            if (!th) model.wantThumb(r.id);
-            const pid = th && cv.place ? slot(r.id, th) : null;
-            if (pid) cv.picture(pid, x, y, TW, TH, 12);
-            else { cv.roundRect(x, y, TW, TH, 12, C.ph); cv.circle(x + TW / 2, y + TH / 2, 30, '#ffffff10'); tri(cv, x + TW / 2 + 2, y + TH / 2, 24, '#ffffff38'); }
+            const { width: w, imageH: h, shorts } = row;
+            if (key === focusKey) focusCard(cv, x, y, w, row.tileH);
+            const thumbKey = shorts ? 'shorts:' + r.id : r.id;
+            if (!model.thumbs[thumbKey]) model.wantThumb(r.id, shorts);
+            const th = model.thumbs[thumbKey] || model.thumbs[r.id];
+            const pid = th && cv.place ? slot(thumbKey, th) : null;
+            if (pid) cv.picture(pid, x, y, w, h, 12);
+            else { cv.roundRect(x, y, w, h, 12, C.ph); cv.circle(x + w / 2, y + h / 2, 30, '#ffffff10'); tri(cv, x + w / 2 + 2, y + h / 2, 24, '#ffffff38'); }
             const p = model.pos[r.id];   // watched (here, else on the account): a bar along the thumbnail's foot
             const frac = p ? (p.done ? 1 : Math.min(1, p.ms / p.total)) : r.watched_pct > 0 ? r.watched_pct / 100 : 0;
             if (frac > 0) {
-                const pw = Math.max(8, Math.round(TW * frac));
-                cv.fillRect(x, y + TH - 5, TW, 5, '#ffffff55');
-                cv.fillRect(x, y + TH - 5, pw, 5, C.red);
+                const pw = Math.max(8, Math.round(w * frac));
+                cv.fillRect(x, y + h - 5, w, 5, '#ffffff55');
+                cv.fillRect(x, y + h - 5, pw, 5, C.red);
             }
             if (r.live) {
                 const lt = translate('LIVE'), lw = cv.textWidth(lt, 20, LITB) + 16;
-                cv.roundRect(x + TW - 8 - lw, y + TH - 36, lw, 28, 6, '#cc0000');     // YouTube's live red
-                cv.text(lt, x + TW - 16, y + TH - 15, 20, '#ffffff', { literal: true, font: 'bold', align: 'right' });
+                cv.roundRect(x + w - 8 - lw, y + h - 36, lw, 28, 6, '#cc0000');     // YouTube's live red
+                cv.text(lt, x + w - 16, y + h - 15, 20, '#ffffff', { literal: true, font: 'bold', align: 'right' });
             }
             if (r.webOnly && !ctx.webPlayer) {
                 cv.roundRect(x + 8, y + 8, 84, 28, 6, '#000000d0');
@@ -1002,21 +1023,23 @@ mgu.run({
             }
             if (r.duration_s > 0) {
                 const d = clock(r.duration_s * 1000), dw = cv.textWidth(d, 20, LITB) + 16;
-                cv.roundRect(x + TW - 8 - dw, y + TH - 36, dw, 28, 6, '#000000cc');
-                cv.text(d, x + TW - 16, y + TH - 15, 20, '#ffffff', { literal: true, font: 'bold', align: 'right' });
+                cv.roundRect(x + w - 8 - dw, y + h - 36, dw, 28, 6, '#000000cc');
+                cv.text(d, x + w - 16, y + h - 15, 20, '#ffffff', { literal: true, font: 'bold', align: 'right' });
             }
             if (cur) {
-                cv.strokeRoundRect(x - 2, y - 2, TW + 4, TH + 4, 14, 3, C.red);
-                const pw = cv.textWidth(translate('NOW PLAYING'), 16, { literal: true, font: 'bold', spacing: 1 }) + 20;
+                cv.strokeRoundRect(x - 2, y - 2, w + 4, h + 4, 14, 3, C.red);
+                const label = fit(cv, translate('NOW PLAYING'), 16, w - 40, { literal: true, font: 'bold', spacing: 1 });
+                const pw = cv.textWidth(label, 16, { literal: true, font: 'bold', spacing: 1 }) + 20;
                 cv.roundRect(x + 10, y + 10, pw, 28, 6, C.red);
-                cv.text(translate('NOW PLAYING'), x + 20, y + 30, 16, '#ffffff', { literal: true, font: 'bold', spacing: 1 });
+                cv.text(label, x + 20, y + 30, 16, '#ffffff', { literal: true, font: 'bold', spacing: 1 });
             }
-            const lines = wrap(cv, String(r.title || r.id));
-            lines.forEach((l, k) => cv.text(l, x, y + TH + 32 + k * 30, 24, C.text, LITB));
-            const my = y + TH + 32 + lines.length * 30 - 2;
+            const size = shorts ? 21 : 24, lineH = shorts ? 26 : 30;
+            const lines = wrap(cv, String(r.title || r.id), w, size);
+            lines.forEach((l, k) => cv.text(l, x, y + h + 2 + (k + 1) * lineH, size, C.text, LITB));
+            const my = y + h + (lines.length + 1) * lineH;
             const meta = [r.channel].concat(Array.isArray(r.meta) ? r.meta : []).filter((m) => typeof m === 'string' && m).join(' · ');
-            if (r.ready === false) cv.text(fit(cv, dlText(r), 20, TW, LITB), x, my, 20, r.error ? '#ff8a80' : '#ffd27a', LITB);   // a download not on the car yet
-            else if (meta) cv.text(fit(cv, meta, 20, TW, LIT), x, my, 20, C.dim, LIT);
+            if (r.ready === false) cv.text(fit(cv, dlText(r), 20, w, LITB), x, my, 20, r.error ? '#ff8a80' : '#ffd27a', LITB);   // a download not on the car yet
+            else if (meta) cv.text(fit(cv, meta, 20, w, LIT), x, my, 20, C.dim, LIT);
         }
         // a download's state, as its tile and the player's button say it
         const dlText = (r) => (r.error === 'not enough space' ? translate('Not enough space') : r.error ? translate('Download failed')
@@ -1140,23 +1163,40 @@ mgu.run({
         const view = {};                                  // mode -> { sy, off: { row: first tile shown } }
         const vs = (m) => view[m] || (view[m] = { sy: 0, max: 0, off: {} });
         let laid = { mode: null, rows: [], viewH: 0, where: {} }, focusKey = null, dwell = null;
-        function layout(sections) {
+        function layout(sections, viewH) {
+            const regular = { cols: PER_ROW, pitch: PITCH, width: TW, imageH: TH, tileH: TILE_H };
+            // В разделе Shorts шесть вертикальных карточек в ряду. На главной та же
+            // геометрия используется только для полосы Shorts.
+            const cols = 6, available = W - X0 - 16;
+            const width = Math.min(Math.floor((available - (cols - 1) * 24) / cols),
+                Math.floor((viewH - HEAD_H - 10 - 84 - 10) * 9 / 16));
+            const imageH = Math.round(width * 16 / 9);
+            const portrait = { shorts: true, cols, pitch: Math.floor((available - width) / (cols - 1)), width, imageH, tileH: imageH + 84 };
             const rows = [];
             let y = 10;
             sections.forEach((sc) => {
+                if (sc.searchRow) {
+                    const h = sc.searchRow === 'bar' ? 86 : sc.searchRow === 'history' ? 72 : 60;
+                    rows.push({ searchRow: sc.searchRow, items: sc.items, y, h });
+                    y += h;
+                    return;
+                }
+                const geometry = sc.shorts ? portrait : regular;
                 const chunks = sc.grid ? [] : [sc.items];
-                if (sc.grid) for (let i = 0; i < sc.items.length; i += PER_ROW) chunks.push(sc.items.slice(i, i + PER_ROW));
+                if (sc.grid) for (let i = 0; i < sc.items.length; i += geometry.cols) chunks.push(sc.items.slice(i, i + geometry.cols));
                 chunks.forEach((items, k) => {
-                    const title = k === 0 ? sc.title : null, h = (title ? HEAD_H : 0) + TILE_H + (sc.grid && k < chunks.length - 1 ? GRID_GAP : SHELF_GAP);
-                    // all: what a tile played goes on with (autoplay): a grid's whole list, not its row of four
-                    rows.push({ title, sub: k === 0 ? sc.sub : null, items, all: sc.items, y, h, hs: !sc.grid && items.length > PER_ROW, chan: !!sc.chan, pl: !!sc.pl });
+                    const title = k === 0 ? sc.title : null;
+                    const h = (title ? HEAD_H : 0) + geometry.tileH + (sc.grid && k < chunks.length - 1 ? GRID_GAP : SHELF_GAP);
+                    // Автовоспроизведение продолжается по всей сетке, включая следующие ряды.
+                    rows.push(Object.assign({ title, sub: k === 0 ? sc.sub : null, items, all: sc.items, y, h,
+                        hs: !sc.grid && items.length > geometry.cols, chan: !!sc.chan, pl: !!sc.pl }, geometry));
                     y += h;
                 });
             });
             return { rows, h: y };
         }
         function drawPage(cv, sections) {
-            const st = vs(mode), bottom = H + (cv.own ? cv.extra : 0), viewH = bottom - TOP, L = layout(sections);
+            const st = vs(mode), bottom = H + (cv.own ? cv.extra : 0), viewH = bottom - TOP, L = layout(sections, viewH);
             st.max = Math.max(0, L.h - viewH);
             st.sy = Math.max(0, Math.min(st.max, st.sy));
             const where = {}, letter = mode[0];
@@ -1166,26 +1206,30 @@ mgu.run({
             cv.clip(RAIL_W, TOP, W - RAIL_W, bottom - TOP);
             L.rows.forEach((row, ri) => {
                 const y = ys[ri], shown = vis[ri], n = row.items.length, ty = y + (row.title ? HEAD_H : 0);
+                if (row.searchRow) {
+                    drawSearchRow(cv, row, ri, y, shown, where);
+                    return;
+                }
                 if (row.title && shown) {
                     const tw = cv.text(fit(cv, row.title, 30, 1100, LITB), X0, y + 34, 30, '#ffffff', LITB);
                     if (row.sub) cv.text(row.sub, X0 + tw + 18, y + 34, 22, C.dim, LIT);
                 }
-                const max = row.hs ? n - PER_ROW : 0, off = Math.max(0, Math.min(max, st.off[ri] || 0));
+                const max = row.hs ? n - row.cols : 0, off = Math.max(0, Math.min(max, st.off[ri] || 0));
                 st.off[ri] = off;
                 // touch: arrows where tiles are hidden (recorded first: a tap on one is not the tile under it)
                 if (cv.own && shown && row.hs) {
-                    if (off > 0) after.push(chevron(cv, X0 + 4, ty + TH / 2, -1, () => { st.off[ri] = Math.max(0, off - PER_ROW); dirty = true; }, letter + ':' + ri + ':<'));
+                    if (off > 0) after.push(chevron(cv, X0 + 4, ty + row.imageH / 2, -1, () => { st.off[ri] = Math.max(0, off - row.cols); dirty = true; }, letter + ':' + ri + ':<'));
                     if (off < max) {
-                        if (!FILL) after.push(() => { for (let k = 0; k < 6; k++) cv.fillRect(W - 108 + k * 16, ty - 10, 16, TILE_H + 16, [15, 15, 15, Math.round(255 * (0.3 + k * 0.14))]); });
-                        after.push(chevron(cv, W - 48, ty + TH / 2, 1, () => { st.off[ri] = Math.min(max, off + PER_ROW); dirty = true; }, letter + ':' + ri + ':>'));
+                        if (!FILL) after.push(() => { for (let k = 0; k < 6; k++) cv.fillRect(W - 108 + k * 16, ty - 10, 16, row.tileH + 16, [15, 15, 15, Math.round(255 * (0.3 + k * 0.14))]); });
+                        after.push(chevron(cv, W - 48, ty + row.imageH / 2, 1, () => { st.off[ri] = Math.min(max, off + row.cols); dirty = true; }, letter + ':' + ri + ':>'));
                     }
                 }
                 // every tile a target (the knob enters a row at its first tile, whatever its offset), the ones in view drawn
                 for (let i = 0; i < n; i++) {
-                    const r = row.items[i], x = X0 + (i - off) * PITCH, key = letter + ':' + ri + ':' + r.id;
-                    if (shown && i >= off - 1 && i <= off + PER_ROW && x + TW > RAIL_W && x < W) (row.chan || r.act ? drawChan : row.pl ? drawPlTile : drawTile)(cv, r, x, ty, key);
+                    const r = row.items[i], x = X0 + (i - off) * row.pitch, key = letter + ':' + ri + ':' + r.id;
+                    if (shown && i >= off - 1 && i <= off + row.cols && x + row.width > RAIL_W && x < W) (row.chan || r.act ? drawChan : row.pl ? drawPlTile : drawTile)(cv, r, x, ty, key, row);
                     const run = r.act ? () => r.act() : row.chan ? () => openChannel(r) : row.pl ? () => openPlaylist(r) : () => play(r.id, r, row.all);
-                    if (cv.own) { cv.target(x - 10, ty - 10, TW + 20, TILE_H + 16, run, key, 18); where[key] = { ri, i }; }
+                    if (cv.own) { cv.target(x - 10, ty - 10, row.width + 20, row.tileH + 16, run, key, 18); where[key] = { ri, i }; }
                 }
             });
             after.forEach((fn) => fn());
@@ -1210,9 +1254,9 @@ mgu.run({
             const st = vs(mode), row = laid.rows[w.ri];
             if (row.hs) {
                 const off = st.off[w.ri] || 0;
-                if (w.i < off) st.off[w.ri] = w.i; else if (w.i > off + PER_ROW - 1) st.off[w.ri] = w.i - PER_ROW + 1;
+                if (w.i < off) st.off[w.ri] = w.i; else if (w.i > off + row.cols - 1) st.off[w.ri] = w.i - row.cols + 1;
             }
-            const top = row.y - 8, bot = row.y + row.h;
+            const top = row.y - 8, bot = row.y + (row.shorts ? (row.title ? HEAD_H : 0) + row.tileH + 8 : row.h);
             if (top < st.sy) st.sy = Math.max(0, top); else if (bot > st.sy + laid.viewH) st.sy = Math.min(st.max, bot - laid.viewH);
             dirty = true;
         });
@@ -1246,19 +1290,64 @@ mgu.run({
         }
         let OFF = 'Сервис RuTube не запущен';
         let OFF2 = 'Установите RuTube service из MGU Store';
+        const diag = require('./diagnostics')({ model, say, fit, C, W, H, flash, version: APP_VERSION,
+            focus: () => focusKey, get X0() { return X0; }, get TOP() { return TOP; } });
+        PAGES.diagnostics = diag.draw;
+        setInterval(() => { if (mode === 'diagnostics' && ui.isVisible('VIEW')) diag.request(); }, 3000);
         PAGES.health = require('./health')({ model, say, fit, t: whole, message: whole, count, C, focus: () => focusKey, edge: () => (FILL ? RX === 0 : null), get X0() { return X0; }, get TOP() { return TOP; }, H, W, get OFF() { return OFF; }, get OFF2() { return OFF2; } });
         remote = require('./remote')({ model, send: (o) => ctl.send(o), changed, lang: getLanguage, say, fit, t: whole, message: whole, C, QR, focus: () => focusKey, get X0() { return X0; }, get TOP() { return TOP; }, H, W, get OFF() { return OFF; }, get OFF2() { return OFF2; } });
         PAGES.remote = remote.draw;
         // a phone action, as a tap: a search shows its results, a video plays (the picture only as the parked rule allows)
         remote.onDo = (a) => { if (a.do === 'search') search(a.q, true); else play(a.id); changed(); };
-        // the Search page (search.js): its row of tiles, then the results. A search just run, answered: the results
-        // scrolled up under the row's foot, and the controller (when in use) onto the first one
+        // Поле ввода и история используют общую прокрутку и навигацию контроллером.
+        function drawSearchRow(cv, row, ri, y, visible, where) {
+            const right = W - 24, width = right - X0;
+            function button(i, x, top, w, h, bg) {
+                const item = row.items[i], key = 'r:' + ri + ':' + item.id;
+                if (cv.own) {
+                    cv.target(x, top, w, h, item.act, key, 12);
+                    where[key] = { ri, i };
+                }
+                if (!visible) return;
+                const focused = key === focusKey;
+                if (bg || focused) cv.roundRect(x, top, w, h, 12, focused ? '#303744' : bg);
+                if (focused) cv.strokeRoundRect(x, top, w, h, 12, 3, C.text);
+            }
+            if (row.searchRow === 'bar') {
+                const inputW = width - 190;
+                button(0, X0, y, inputW, 68, C.ph);
+                button(1, right - 172, y, 172, 68, C.ph);
+                if (!visible) return;
+                RAIL[0][2](cv, X0 + 34, y + 34, C.dim);
+                const label = noVideo() ? row.items[0].sub : 'Поиск на RUTUBE';
+                cv.text(fit(cv, label, 26, inputW - 84, LIT), X0 + 70, y + 43, 26, C.dim, LIT);
+                for (let i = -1; i <= 1; i++) cv.roundRect(right - 144, y + 32 + i * 9, 26, 3, 1, C.text);
+                cv.text(row.items[1].title, right - 99, y + 42, 24, C.text, LITB);
+            } else if (row.searchRow === 'history') {
+                button(0, right - 268, y + 6, 268, 56, C.ph);
+                if (!visible) return;
+                cv.text('История поиска', X0, y + 44, 30, C.text, LITB);
+                const x = right - 238;
+                cv.strokeRoundRect(x - 9, y + 29, 18, 19, 3, 2, C.text);
+                cv.fillRect(x - 13, y + 24, 26, 2, C.text);
+                cv.fillRect(x - 5, y + 20, 10, 3, C.text);
+                cv.text(row.items[0].title, x + 24, y + 42, 22, C.text, LIT);
+            } else if (row.searchRow === 'recent') {
+                button(0, X0, y, width, row.h, null);
+                if (!visible) return;
+                const x = X0 + 32, cy = y + 30;
+                cv.arc(x, cy, 10, 12, 0, 360, C.dim);
+                cv.polyline([[x, cy - 7], [x, cy], [x + 5, cy + 3]], 2, C.dim);
+                cv.text(fit(cv, row.items[0].title, 24, width - 126, LIT), X0 + 66, cy + 8, 24, C.text, LIT);
+                cv.polyline([[right - 37, cy - 8], [right - 29, cy], [right - 37, cy + 8]], 3, C.dim);
+                cv.fillRect(X0 + 66, y + row.h - 1, width - 84, 1, '#2a2e36');
+            } else if (visible) cv.text('История поиска пуста', X0, y + 36, 24, C.dim, LIT);
+        }
         function drawResults(cv) {
             if (!model.connected) return say(cv, OFF, OFF2);
             const jump = toResults && !model.searching && model.results.length > 0;
             if (!model.searching) toResults = false;
-            if (jump) vs('results').sy = HEAD_H + TILE_H + SHELF_GAP + 2;    // (row 1's top: layout's y 10 + row 0 - 8)
-            drawPage(cv, page.sections(shown));
+            drawPage(cv, page.sections(shown, searchLanding));
             const first = jump && focusKey && Object.keys(laid.where).find((k) => /^r:1:/.test(k));
             if (first && ctx.focus) setImmediate(() => ctx.focus(first));
         }
@@ -1298,7 +1387,8 @@ mgu.run({
             if (!model.connected) return say(cv, OFF, OFF2);
             if (!f || !f.items.length) return say(cv, f && f.error ? f.error : 'Загружаем подборки RUTUBE…',
                 f && f.error ? 'Откройте раздел ещё раз' : null);
-            drawPage(cv, f.shelves || [{ title: 'RUTUBE', items: f.items, grid: true }]);
+            const shorts = which === 'section' && model.section === 'shorts';
+            drawPage(cv, f.shelves || [{ title: shorts ? 'Shorts' : 'RUTUBE', items: f.items, grid: true, shorts }]);
         }
         // the account's playlists, a grid; one opens as its videos (the Playlists page stays lit on the rail)
         function openPlaylist(p) { model.openPlaylist(p.id, p.title); show('list'); vs('list').sy = 0; vs('list').off = {}; }
