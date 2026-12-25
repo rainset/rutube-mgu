@@ -1,0 +1,37 @@
+name: RuTube 0.1.0
+on:
+  push:
+    tags: [v0.1.0-id7]
+
+permissions: {}
+
+jobs:
+  publish:
+    if: github.repository == 'rainset/rutube-mgu'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Проверка и сборка для ID7
+        run: |
+          node native/rain-rutube-d/test/test_rutube.js
+          mkdir -p dist
+          curl --retry 3 -fsSL 'https://github.com/JustAnotherPU/ridetube/releases/download/catalog/jap-ridetube-d@0.5.15.tgz' -o dist/upstream-service.tgz
+          curl --retry 3 -fsSL 'https://github.com/JustAnotherPU/mgu-apps/releases/download/catalog/jap-node22%4022.23.4.tgz' -o dist/jap-node22@22.23.4.tgz
+          python3 tools/rutube_store.py dist/upstream-service.tgz
+      - name: Публикация каталога
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat >dist/notes.md <<'EOF'
+          Гостевой режим для iDrive 7. Главная с подборками, каталог разделов и поиск RUTUBE.
+
+          В MGU Store добавьте источник `rainset/rutube-mgu` и выберите **Releases**. Приложение `rain_rutube` и сервис `rain-rutube-d` имеют отдельные идентификаторы.
+
+          Экспериментальная сборка. Сервис работает с правами root. На автомобиле не проверено. Видео только на стоянке. Поддерживаются открытые записи H.264/AAC до 720p и 30 минут. Эфиры и защищённые записи не воспроизводятся встроенным плеером.
+          EOF
+          gh release create catalog --verify-tag --title 'RuTube 0.1.0 · Экспериментальная сборка для iDrive 7' --notes-file dist/notes.md dist/release-0.1.0/*
