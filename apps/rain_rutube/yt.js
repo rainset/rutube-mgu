@@ -205,6 +205,7 @@ class Model {
             this.thumbs[key] = { w, h, buf };
         } else if (m.ev === 'state') {
             const was = this.state;
+            this.broadcast = m.live === true;
             this.state = String(m.state || 'idle');
             if (typeof m.pct === 'number') this.pct = m.pct;
             // another video than the one asked (the daemon's own, after an app restart): title and channel from a list;
@@ -401,6 +402,7 @@ class Model {
     play(id, rect, fill, it, o) {
         const r = it || this.item(id);
         this.id = id; this.title = r ? String(r.title || '') : ''; this.channel = r ? String(r.channel || '') : ''; this.state = 'preparing'; this.pct = 0; this.elapsed = 0; this.total = 0; this.error = null; this.retry = 0;
+        this.broadcast = !!(r && r.live);
         this.resumeWait = true; this.resumed = null; this.captions = null;
         this._changed();
         // the account's own resume point (the tile's), used by the daemon when this car never played it
@@ -418,6 +420,7 @@ class Model {
     skip(delta) { return this.seekTo(this.elapsed + delta); }
     /** seek to ms (an Ask answer's moment), clamped into the video */
     seekTo(ms) {
+        if (this.broadcast) return false;
         if (this.state !== 'playing' && this.state !== 'paused') return false;
         if (this.total > 0) ms = Math.min(ms, Math.max(0, this.total - 1000));
         ms = Math.max(0, Math.round(ms));

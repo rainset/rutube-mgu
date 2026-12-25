@@ -24,8 +24,7 @@ module.exports = function searchPage(o) {
 
     function sections(shown, landing) {
         const type = { id: '::type', title: t('Type a search'), sub: o.moving() ? t('Typing works only while parked') : t('Opens the keyboard'), act: o.type };
-        const menu = { id: '::menu', title: t('Menu'), act: o.menu };
-        const out = [{ searchRow: 'bar', items: [type, menu] }];
+        const out = [{ searchRow: 'bar', items: [type] }];
         if (landing || !model.q) {
             if (list.length) {
                 out.push({ searchRow: 'history', items: [{ id: '::clear', title: 'Очистить историю', act: () => { clear(); o.changed(); } }] });

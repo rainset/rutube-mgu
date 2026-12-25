@@ -1,10 +1,10 @@
 {
   "id": "rain-rutube-d",
   "kind": "tool",
-  "version": "0.1.2",
+  "version": "0.1.4",
   "license": "GPL-3.0-or-later",
   "title": "RuTube service",
-  "description": "ID7. Экспериментальная сборка с поддержкой открытых записей RUTUBE.",
+  "description": "ID7. Экспериментальная сборка с поддержкой открытых записей и прямых эфиров RUTUBE.",
   "requires": {
     "mgu-deploy": "0.7.0",
     "mgu-python": "1.0.2",

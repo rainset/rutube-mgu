@@ -18,8 +18,22 @@ d.toYtdec = line => clocks.push(line);
 d.spawnJob = args => cp.spawn('python3', ['-c', `
 import sys, pathlib, ytfetch, rutube, runpy
 root = pathlib.Path(sys.argv.pop(1))
+broadcast = sys.argv[-2] == 'b'*32
+def fragments(start, stop, ended=False):
+    return rutube.Media('mock', start, [(2000, str(root/('clip%d.ts'%i)), False) for i in range(start,stop)], ended)
+updates = iter([fragments(4,16), fragments(8,20), fragments(12,24,True), fragments(12,24,True)])
+def refresh(url):
+    if not (root/'retried').exists():
+        (root/'retried').touch()
+        raise TimeoutError('uplink')
+    return next(updates)
+rutube.media = refresh
 def playlist(vid, height):
-    return dict(id=vid, title='Test', duration_s=66, channel=''), 160, 90, [((i+1)*2000, str(root/('clip%d.ts'%i))) for i in range(33)]
+    if broadcast:
+        if (root/'retried').exists():
+            assert height == 360
+        return dict(id=vid, title='Live', duration_s=0, channel=''), 160, 90, fragments(0,12)
+    return dict(id=vid, title='Test', duration_s=66, channel=''), 160, 90, fragments(0,33,True)
 rutube.playlist = playlist
 rutube.read = lambda url, limit: (pathlib.Path(url).read_bytes(), url)
 runpy.run_path = lambda path: vars(rutube)
@@ -62,7 +76,27 @@ async function until(test) {
     await d.stop('idle');
     assert.deepStrictEqual(fs.readdirSync(d.ram), []);
     assert(!fs.existsSync(path.join(d.opts.cacheDir, id)));
-    console.log('RUTUBE stream OK');
+    const events = [];
+    d.emit = m => events.push(m);
+    await d.play('b'.repeat(32), '800x480', false, 45000, 'auto');
+    assert(d.cur.ruLive && d.cur.ru.start === 0, d.ring.join('\n'));
+    const before = seeks.length;
+    for (let n = 0; n < 5; n++) {
+        assert.strictEqual(d.cur.ru.start, n*8000);
+        d.onPlayerState('PLAYER_STATE_PLAY');
+        d.onTime({ elapsed: 100, total: 8000 });
+        await d.seek(24000);
+        assert.strictEqual(seeks.length, before);
+        assert.strictEqual(d.total, 0);
+        d.onTime({ elapsed: 7900, total: 8000 });
+        d.onPlayerState('PLAYER_STATE_STOP');
+        await until(() => n === 4 ? !d.cur : d.ticking && d.cur.ru.start === (n+1)*8000);
+    }
+    assert(events.some(e => e.ev === 'state' && e.live && e.state === 'playing'));
+    assert(events.some(e => e.ev === 'retry' && e.n === 1));
+    assert.strictEqual(events.filter(e => e.state === 'ended').length, 1);
+    assert.deepStrictEqual(fs.readdirSync(d.ram), []);
+    console.log('RUTUBE stream + live OK');
 })().catch(e => { console.error(e); process.exitCode = 1; }).finally(async () => {
     await d.stopFetch();
     fs.rmSync(root, { recursive: true, force: true });

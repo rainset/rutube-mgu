@@ -1,5 +1,9 @@
 """Публичные ролики RUTUBE для RideTube ID7. GPL-3.0-or-later."""
+import http.client
 import json
+import time
+import urllib.error
+from collections import namedtuple
 import re
 import shutil
 import struct
@@ -31,42 +35,66 @@ def read(url, limit=2 << 20):
         return data, response.url
 
 
-def playlist(vid, height):
-    info = json.loads(read('https://rutube.ru/api/play/options/' + vid + '/?format=json')[0])
-    if (info.get('video_id') != vid or not info.get('acl_access', {}).get('allowed')
-            or any(info.get(k) for k in ('drm_token', 'is_adult', 'is_hidden', 'is_licensed'))):
-        raise ValueError('Видео недоступно для этого плеера')
-    data, base = read(info['video_balancer']['m3u8'])
-    lines = data.decode().splitlines()
-    variants = []
-    for line, uri in zip(lines, lines[1:]):
-        size = re.search(r'RESOLUTION=(\d+)x(\d+)', line)
-        if line.startswith('#EXT-X-STREAM-INF:') and size and 'avc1' in line and 'mp4a.40.2' in line:
-            w, h = map(int, size.groups())
-            if 0 < w <= 1280 and 0 < h <= min(height, 720):
-                variants.append((h, w, urljoin(base, uri)))
-    if not variants:
-        raise ValueError('Нет подходящего потока H.264/AAC')
-    h, w, url = max(variants, key=lambda x: x[0])
+Media = namedtuple('Media', 'url seq items ended')
+
+
+def media(url):
     data, base = read(url)
-    text = data.decode()
-    if '#EXT-X-ENDLIST' not in text or any('#EXT-X-' + k in text for k in ('KEY', 'MAP', 'DISCONTINUITY', 'BYTERANGE')):
-        raise ValueError('Нужна открытая запись MPEG-TS без разрывов')
-    segments, end, length = [], 0, None
+    text = data.decode('utf-8-sig')
+    if not text.startswith('#EXTM3U') or any('#EXT-X-' + k in text for k in ('KEY:', 'SESSION-KEY:', 'MAP:', 'BYTERANGE:', 'GAP')):
+        raise ValueError('Нужен открытый поток MPEG-TS')
+    seq, length, cut, items = 0, None, False, []
     for line in text.splitlines():
-        if line.startswith('#EXTINF:'):
+        line = line.strip()
+        if line.startswith('#EXT-X-MEDIA-SEQUENCE:'):
+            seq = int(line.split(':')[1])
+        elif line == '#EXT-X-DISCONTINUITY':
+            cut = True
+        elif line.startswith('#EXTINF:'):
             length = round(float(line[8:].split(',')[0]) * 1000)
         elif line and not line.startswith('#'):
             if not length or not 0 < length <= 60000:
                 raise ValueError('Некорректная длительность сегмента')
-            end += length
-            segments.append((end, checked(urljoin(base, line))))
-            length = None
-    if not segments:
-        raise ValueError('Пустой плейлист')
-    duration = end / 1000
-    meta = dict(id=vid, title=str(info['title'])[:200], channel=str((info.get('author') or {}).get('name') or '')[:100], duration_s=duration)
-    return meta, w, h, segments
+            items.append((length, checked(urljoin(base, line)), cut))
+            length, cut = None, False
+    if not items or seq < 0:
+        raise ValueError('Пустой или некорректный плейлист')
+    return Media(url, seq, items, '#EXT-X-ENDLIST' in text)
+
+
+def playlist(vid, height):
+    info = json.loads(read('https://rutube.ru/api/play/options/' + vid + '/?format=json')[0])
+    if (info.get('video_id') != vid or (info.get('acl_access') or {}).get('allowed') is not True
+            or any(info.get(k) for k in ('drm_token', 'is_drm', 'is_adult', 'is_hidden', 'is_paid', 'is_private'))):
+        raise ValueError('Видео недоступно для этого плеера')
+    # is_licensed встречается и у открытых записей. Доступ определяет ответ для гостя.
+    streams = (info.get('live_streams') or {}).get('hls') or []
+    live = next((s.get('url') for s in streams if isinstance(s, dict) and s.get('url')
+                 and not s.get('is_dvr') and s.get('is_video', True) and s.get('is_audio', True)), None)
+    master = live or (info.get('video_balancer') or {}).get('m3u8')
+    if not master:
+        raise ValueError('Нет открытого потока HLS')
+    data, base = read(master)
+    if b'#EXT-X-SESSION-KEY:' in data:
+        raise ValueError('Защищённый поток недоступен')
+    lines = data.decode().splitlines()
+    variants = []
+    for line, uri in zip(lines, lines[1:]):
+        size = re.search(r'RESOLUTION=(\d+)x(\d+)', line)
+        codec = re.search(r'mp4a\.40\.(2|5|29)\b', line)
+        if line.startswith('#EXT-X-STREAM-INF:') and size and 'avc1' in line and codec:
+            w, h = map(int, size.groups())
+            if 0 < min(w, h) <= 720 and max(w, h) <= 1280:
+                variants.append((h, w, codec[1] == '2', urljoin(base, uri)))
+    if not variants:
+        raise ValueError('Нет подходящего потока H.264/AAC')
+    # Если запрошенного качества нет, берём ближайшее ниже, затем минимальное выше.
+    h, w, _, url = max(variants, key=lambda x: (x[0] <= height, x[0] if x[0] <= height else -x[0], x[2]))
+    stream = media(url)
+    duration = sum(s[0] for s in stream.items)/1000 if stream.ended else 0
+    meta = dict(id=vid, title=str(info.get('title') or 'RUTUBE')[:200],
+                channel=str((info.get('author') or {}).get('name') or '')[:100], duration_s=duration)
+    return meta, w, h, stream
 
 
 def packets(data):
@@ -116,7 +144,7 @@ def aac(data):
         channels = (p[2] & 1) * 4 + (p[3] >> 6)
         length = ((p[3] & 3) << 11) + (p[4] << 3) + (p[5] >> 5)
         header = 7 if p[1] & 1 else 9
-        if length <= header or pos + length > len(data) or channels not in (1, 2) or rate not in (3, 4, 5):
+        if length <= header or pos + length > len(data) or channels not in (1, 2) or rate not in (3, 4, 5, 6, 7, 8):
             raise ValueError('Неподдерживаемый формат AAC')
         yield (rate, channels), data[pos+header:pos+length]
         pos += length
@@ -124,7 +152,8 @@ def aac(data):
 
 def finish_audio(rt, out, config, sizes, meta):
     rate, channels = config
-    hz = {3: 48000, 4: 44100, 5: 32000}[rate]
+    # В HE-AAC частота ядра ADTS вдвое ниже частоты вывода с SBR.
+    hz = {3: 48000, 4: 44100, 5: 32000, 6: 24000, 7: 22050, 8: 16000}[rate]
     asc = struct.pack('>H', (2 << 11) | (rate << 7) | channels << 3)
     esds = rt.full(b'esds', 0, bytes.fromhex('03190001000411401500000000000000000000000502'), asc, b'\x06\x01\x02')
     entry = rt.box(b'mp4a', struct.pack('>6xH8xHH4xI', 1, channels, 16, hz << 16), esds)
@@ -181,32 +210,96 @@ def convert(rt, folder, meta, w, h, urls):
         (folder/(name+'.part')).replace(folder/name)
 
 
+def live_batch(stream, cursor):
+    # Начинаем примерно в 16 секундах от края эфира. Номер сегмента
+    # остаётся тем же при смене подписи URL и сдвиге окна плейлиста.
+    for _ in range(16):
+        if cursor is not None:
+            stream = media(stream.url)
+        i = len(stream.items)
+        if cursor is None or cursor < stream.seq:
+            delay = 0
+            while i and delay < 16000:
+                i -= 1
+                delay += stream.items[i][0]
+        else:
+            i = cursor - stream.seq
+        if i < len(stream.items):
+            return stream, i
+        if stream.ended:
+            return stream, None
+        time.sleep(min(2, stream.items[-1][0]/2000))
+    raise TimeoutError('Плейлист эфира не обновляется')
+
+
 def fetch_ru(a, rt):
     if not a.stream or not a.video_dir:
         raise ValueError('Нет буфера в оперативной памяти')
-    meta, w, h, segments = playlist(a.id, a.height)
-    total = segments[-1][0]
-    target = min(max(0, a.start_ms), max(0, total - 1000))
-    i = next(i for i, (end, _) in enumerate(segments) if end > target)
-    base = segments[i-1][0] if i else 0
-    rt.emit(ev='meta', **meta)
-    slot = 0
-    while i < len(segments):
-        folder = Path(a.video_dir)/str(slot)
-        if folder.exists():
-            shutil.rmtree(folder)
-        folder.mkdir(mode=0o711)
-        # Для старта нужен один сегмент. Далее готовим до 30 секунд вперёд.
-        urls = []
-        while i < len(segments):
-            end, url = segments[i]
-            urls.append(url)
-            i += 1
-            if base <= target or end - base >= 30000:
-                break
-        convert(rt, folder, dict(meta, duration_s=(end-base)/1000), w, h, urls)
+    slot, base, cursor, total = 0, 0, None, None
+    height, stream, failures = a.height, None, 0
+    while True:
+        try:
+            if stream is None:
+                meta, w, h, stream = playlist(a.id, height)
+                if total is None:
+                    total = round(meta['duration_s']*1000)
+                    rt.emit(ev='meta', **meta)
+                elif total and (not stream.ended or round(meta['duration_s']*1000) != total):
+                    raise ValueError('Изменилась длительность записи')
+                if total:
+                    target = min(max(0, a.start_ms), max(0, total - 1000)) if cursor is None else base
+                    i, offset = 0, 0
+                    while i < len(stream.items) and offset + stream.items[i][0] <= target:
+                        offset += stream.items[i][0]
+                        i += 1
+                    if cursor is None:
+                        base = offset
+                    elif offset != base:
+                        raise ValueError('Изменилась разметка записи')
+            if not total:
+                stream, i = live_batch(stream, cursor)
+                if i is None:
+                    rt.emit(ev='ru_end')
+                    return 0
+            folder = Path(a.video_dir)/str(slot)
+            if folder.exists():
+                shutil.rmtree(folder)
+            folder.mkdir(mode=0o711)
+            urls, end = [], base
+            budget = (1 if cursor is None else 30000) if total else 8000
+            while i < len(stream.items) and end-base < budget:
+                duration, url, cut = stream.items[i]
+                if urls and cut:
+                    break
+                urls.append(url)
+                end += duration
+                i += 1
+            if not urls:
+                raise ValueError('Нет новых сегментов')
+            started = time.monotonic()
+            convert(rt, folder, dict(meta, duration_s=(end-base)/1000), w, h, urls)
+        except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.IncompleteRead) as exc:
+            if failures >= 3 or isinstance(exc, urllib.error.HTTPError) and exc.code in (401, 403, 451):
+                raise
+            failures += 1
+            rt.emit(ev='retry', n=failures)
+            time.sleep(2**(failures-1))
+            if a.ru_auto:
+                height = max(144, height//2)
+            stream = None
+            continue
+        failures = 0
         rt.emit(ev='ru_window', slot=slot, start=base, end=end, total=total)
-        if i == len(segments) or sys.stdin.readline().strip() != 'next':
+        if total and i == len(stream.items):
             break
-        base, slot = end, 1-slot
+        ended = stream.ended and i == len(stream.items)
+        slow = (time.monotonic()-started)*1000 > (end-base)*0.9
+        if sys.stdin.readline().strip() != 'next':
+            break
+        if ended:
+            rt.emit(ev='ru_end')
+            return 0
+        cursor, base, slot = stream.seq+i, end, 1-slot
+        if a.ru_auto and slow and h > 360:
+            height, stream = max(360, h//2), None
     return 0

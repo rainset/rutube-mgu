@@ -2012,11 +2012,11 @@ function wp10Unit() {
     let moving = false, typed = 0, ran = [], flashed = [], changed = 0;
     const id = (s) => s, X = () => {};
     const page = require('../../apps/rain_rutube/search')({ settings, legacy, model, t: id, whole: id, message: (k, v) => k.replace(/\{(\w+)\}/g, (_, n) => v[n]),
-        moving: () => moving, type: () => typed++, run: (q) => ran.push(q), menu: () => ran.push('MENU'), flash: (s) => flashed.push(s), changed: () => changed++, glyphs: () => ({ KEYS: X, ALL: X, X }) });
+        moving: () => moving, type: () => typed++, run: (q) => ran.push(q), flash: (s) => flashed.push(s), changed: () => changed++, glyphs: () => ({ KEYS: X, ALL: X, X }) });
     assert.deepStrictEqual([page.list(), store.recent], [['old one', 'old two'], ['old one', 'old two']], '0.4\'s recent.json taken over once (bad rows dropped), into the settings');
     const landing = () => page.sections((x) => x, true);
     assert.deepStrictEqual(landing().map((row) => row.searchRow), ['bar', 'history', 'recent', 'recent']);
-    assert.deepStrictEqual(landing()[0].items.map((item) => item.id), ['::type', '::menu']);
+    assert.deepStrictEqual(landing()[0].items.map((item) => item.id), ['::type']);
     assert.deepStrictEqual(landing().slice(2).map((row) => row.items[0].title), ['old one', 'old two']);
     landing()[1].items[0].act();
     assert.deepStrictEqual([page.list(), store.recent, changed], [[], [], 1]);
@@ -2034,8 +2034,7 @@ function wp10Unit() {
     assert.strictEqual(typeTile().sub, 'Typing works only while parked', 'driving: the tile says why');
     typeTile().act();
     assert.deepStrictEqual([typed, flashed], [2, []], 'driving: the press goes to type(), which says why (main.js, the frame test)');
-    landing()[0].items[1].act();
-    assert.strictEqual(ran.slice(-1)[0], 'MENU', 'Menu: the HMI menu');
+    assert.deepStrictEqual(page.sections((x) => x)[0].items.map(item => item.id), ['::type']);
     // the results row: searching, an error, nothing found, results (shown() applied)
     const second = () => page.sections((r) => r.filter((x) => !x.hide))[1];
     model.q = 'cats'; model.searching = true;
@@ -2078,7 +2077,7 @@ async function wp10Frames(x) {
     tgt('rail:search').run();
     await sleep(50); await drawn();
     assert.ok(opened.indexOf('MAIN') < 0, 'the rail\'s Search opens the page, not the menu');
-    ['Search', 'Type a search', 'Opens the keyboard', 'Menu', 'Account, settings, logs'].forEach((t) => assert.ok(texts.indexOf(t) >= 0, t + ': ' + texts.join('|')));
+    ['Search', 'Type a search', 'Opens the keyboard'].forEach((t) => assert.ok(texts.indexOf(t) >= 0, t + ': ' + texts.join('|')));
     assert.ok(keys().indexOf('r:0:::recent0') >= 0 && tgt('r:0:::clear'), 'the earlier searches: ' + keys());
     typed = 'BMW';
     tgt('r:0:::rutube').run();
@@ -2090,7 +2089,7 @@ async function wp10Frames(x) {
 
     tgt('r:0:::clear').run();
     await drawn();
-    assert.deepStrictEqual(keys().filter((k) => /^r:0:/.test(k)), ['r:0:::type', 'r:0:::rutube', 'r:0:::menu'], 'cleared: ' + keys());
+    assert.deepStrictEqual(keys().filter((k) => /^r:0:/.test(k)), ['r:0:::type', 'r:0:::rutube'], 'cleared: ' + keys());
     assert.deepStrictEqual([hu.ctx.settings.get('recent'), hmi.BTN_S1, hmi.BTN_S6], [[], 'Music', 'Trailers'], 'saved empty; the menu: the suggestions');
     // typed while parked: searched, saved first, the results under the row; the controller (in use) onto the first
     disp.onPageFocus('r:0:::type');
@@ -2152,13 +2151,10 @@ async function wp10Frames(x) {
     tgt('r:0:::rutube').run();
     await sleep(50);
     assert.strictEqual(wp5.spells, sp, 'RUTUBE не открывает клавиатуру в движении');
-    // Menu: the HMI menu (the account, Settings, Send logs)
-    tgt('r:0:::menu').run();
-    await sleep(50);
-    assert.strictEqual(opened.slice(-1)[0], 'MAIN', 'Menu opens the HMI menu');
+    assert(!keys().includes('r:0:::menu'));
     speed(0);
     hu.ui.open = oo; hu.ui.text = ot;
-    console.log('ok   WP10 search page: from the rail, Clear, typed parked (saved, results, the controller on the first), cancelled, error, nothing found, driving: no keyboard (page and menu), Menu');
+    console.log('ok   WP10 search page: from the rail, Clear, typed parked (saved, results, the controller on the first), cancelled, error, nothing found, driving: no keyboard (page and menu)');
 }
 
 // ======== WP12 Controller: every target of every page reached by turning the knob (the kit's own path, Display._ccu),
@@ -2617,7 +2613,7 @@ async function wp12Frames(x) {
     await sleep(80); await settle();
     await sweep('History', [vid('HISTV', 4)]);
     await railTo('search');
-    await sweep('Search', ['::type', '::rutube', '::menu', '::clear']);
+    await sweep('Search', ['::type', '::rutube', '::clear']);
     // the health check (from the HMI menu): the controller onto the page
     hu.handlers.BTN_HEALTH(); d.send({ ev: 'health', key: 'dns', ok: true, text: 'ok' }); d.send({ ev: 'health', done: true });
     await sleep(80); await settle(); await sleep(10); await settle();

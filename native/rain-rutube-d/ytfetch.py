@@ -2698,6 +2698,7 @@ def main(argv=None):
     ap.add_argument('--releases')
     # WP8: only the video's window kept, in --video-dir (RAM) or <dir>/win (flash); else the whole video as before
     ap.add_argument('--stream', type=lambda s: tuple(int(x) for x in s.split(',')), metavar='AHEAD_MS,BEHIND_MS')
+    ap.add_argument('--ru-auto', action='store_true')
     ap.add_argument('--video-dir', help='--stream: the RAM folder for the window (on the capped tmpfs)')
     ap.add_argument('--budget', type=int, default=0, help='bytes of RAM the stream may plan for (0: the tmpfs free)')
     ap.add_argument('--start-ms', type=int, default=0, help='--stream: from the fragment holding this point')

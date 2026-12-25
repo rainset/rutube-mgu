@@ -27,7 +27,7 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.1.2';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.1.4';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
 const BUILT = '2026-11-29';
@@ -1572,7 +1572,7 @@ Daemon.prototype.positions = function () {
 };
 Daemon.prototype.savePos = function (force) {
     const c = this.cur;
-    if (!c || !this.total || (this.head || this.headFile) && !c.durationMs) return;   // (the head's own ~60 s total is no length)
+    if (!c || c.ruLive || !this.total || (this.head || this.headFile) && !c.durationMs) return;   // (the head's own ~60 s total is no length)
     if (!force && Date.now() - (this.posAt || 0) < 15000) return;
     this.posAt = Date.now();
     const p = this.positions(), m = readMeta(c.dir, c.id);
@@ -2660,6 +2660,7 @@ Daemon.prototype.sendState = function (pct) {
     this.buffering = this.isBuffering();
     const o = { ev: 'state', state: this.state, pct: pct === undefined ? (this.state === 'preparing' ? this.pct || 0 : null) : pct,
         id: this.cur ? this.cur.id : null, title: this.cur ? this.cur.title : null, buffering: this.buffering };
+    if (this.cur && this.cur.ruLive) o.live = true;
     if (this.ram && this.cur) o.stored = this.cur.stored || 'flash';   // WP8 (cap `stream`): where the playing video is held
     this.emit(o);
 };
@@ -3094,8 +3095,7 @@ Daemon.prototype.ruItems = function (rows, limit, broadcasts) {
             }
             const item = { id: x.id, title: hudText(x.title) || 'RUTUBE', channel: hudText(x.author && x.author.name),
                 duration_s: Math.round(x.duration), meta: ['RUTUBE'] };
-            if (x.is_livestream || x.is_live) { item.live = true; item.duration_s = 0; item.webOnly = true; }
-            if (x.is_licensed) item.webOnly = true;
+            if (x.is_livestream || x.is_live) { item.live = true; item.duration_s = 0; }
             return item;
         });
     while (this.ruPics.size > 600) this.ruPics.delete(this.ruPics.keys().next().value);
@@ -3182,7 +3182,7 @@ Daemon.prototype.searchRu = async function (q, query) {
         if (res.status !== 200) throw new Error('HTTP ' + res.status);
         const rows = JSON.parse(res.body).results;
         if (!Array.isArray(rows)) throw new Error('format');
-        const items = this.ruItems(rows, 30);
+        const items = this.ruItems(rows, 30, true);
         return this.emit({ ev: 'results', q: q, items: items });
     } catch (e) {
         this.log('RUTUBE: ' + e.message);
@@ -3271,7 +3271,7 @@ Daemon.prototype.startRu = async function (c, ms) {
     fs.chmodSync(dir, VIDEO_DIR_MODE);
     this.chownFetch(dir);
     const child = this.spawnJob(['fetch', '--cache-dir', this.ytc(), '--height', String(c.height),
-        '--stream', '30000,0', '--video-dir', dir, '--start-ms', String(ms)].concat(this.pyzArgs(), ['--', c.id, dir]));
+        '--stream', '30000,0', '--video-dir', dir, '--start-ms', String(ms)].concat(c.ruAuto ? ['--ru-auto'] : [], this.pyzArgs(), ['--', c.id, dir]));
     this.fetcher = child;
     this.preparing = c.id;
     child.stdin.on('error', () => {}); // закрытие обработано ниже
@@ -3281,7 +3281,7 @@ Daemon.prototype.startRu = async function (c, ms) {
         let ready = false;
         const fail = (why) => {
             if (!ready) reject(new Error(why));
-            else if (c.ru && c.ru.end < c.ru.total && child === this.fetcher) {
+            else if (c.ru && !c.ruEnded && (c.ruLive || c.ru.end < c.ru.total) && child === this.fetcher) {
                 c.ruError = c.ruError || why;
                 if (c.ruWaiting) this.failPlayback(c.ruError).catch(e => this.log(e));
             }
@@ -3297,9 +3297,18 @@ Daemon.prototype.startRu = async function (c, ms) {
             try { m = JSON.parse(line); } catch (e) { return; }
             if (m.ev === 'error') return fail(String(m.msg));
             if (m.ev === 'meta') c.title = String(m.title || c.id);
+            if (m.ev === 'retry') {
+                this.log('RUTUBE: повтор подключения ' + m.n);
+                return this.emit({ ev: 'retry', id: c.id, n: m.n });
+            }
+            if (m.ev === 'ru_end' && c.ruLive) {
+                c.ruEnded = true;
+                if (c.ruWaiting) this.stop('ended').catch(e => this.log(e));
+                return;
+            }
             if (m.ev !== 'ru_window') return;
             if (![m.start, m.end, m.total].every(Number.isSafeInteger) || m.start < 0 || m.end <= m.start ||
-                m.end > m.total || m.slot !== (ready ? 1 - c.ru.slot : 0) || c.ruNext ||
+                (m.total !== 0 && m.end > m.total) || m.slot !== (ready ? 1 - c.ru.slot : 0) || c.ruNext ||
                 (ready && (m.start !== c.ru.end || m.total !== c.ru.total))) return fail('RUTUBE: ошибка буфера');
             c.ruNext = m;
             if (!ready) {
@@ -3315,12 +3324,14 @@ Daemon.prototype.startRu = async function (c, ms) {
 Daemon.prototype.useRuWindow = function (c) {
     c.ru = c.ruNext;
     c.ruNext = null;
+    c.ruLive = c.ru.total === 0;
+    if (c.ruLive && !c.ru.start && this.restart) this.restart.ms = 0;
     c.durationMs = c.ru.total;
     c.vdir = path.join(this.ram, c.id, String(c.ru.slot));
     c.stored = 'ram';
     this.fullReady = true;
     this.fetchedMs = Infinity;
-    if (c.ru.end < c.ru.total) this.fetcher.stdin.write('next\n');
+    if (c.ruLive || c.ru.end < c.ru.total) this.fetcher.stdin.write('next\n');
 };
 
 Daemon.prototype.advanceRu = async function (c) {
@@ -3386,6 +3397,7 @@ Daemon.prototype.play = async function (id, rect, fill, at, quality, skip, resto
     try { chapters = mb ? JSON.parse(mb.toString('utf8')).chapters : undefined; } catch (e) { /* none */ }
     this.cur = { id: id, title: meta0.title, durationMs: meta0.duration_s > 0 ? meta0.duration_s * 1000 : undefined, dir: dir, rect: rect, fill: fill, noUpscale: !!noUpscale, gen: gen, height: qualityHeight(quality, readJson(this.opts.leaseFile)),
         skip: Array.isArray(skip) ? skip.filter((x) => typeof x === 'string') : null, chapters: chapters, next: hudNext(next), subs: SUBS_RE.test(subs) ? subs : null };
+    this.cur.ruAuto = isRu(id) && ![360, 480, 720].includes(Number(quality));
     const was = this.positions()[id];
     // the furthest of where it was left here and YouTube's own position (at: another device's): seek there on the first tick
     if (!restore && !own.sought) own.ms = !this.opts.resume ? 0 : Math.max(was && !was.done && was.ms > 10000 ? was.ms : 0, Number(at) > 10000 ? Math.floor(Number(at)) : 0);
@@ -3989,6 +4001,7 @@ Daemon.prototype.loopAgain = function () {
     return true;
 };
 Daemon.prototype.seek = async function (ms) {
+    if (this.cur && this.cur.ruLive) return;
     ms = Math.max(0, Math.floor(Number(ms) || 0));
     if (this.restart) { this.restart.ms = ms; this.restart.sought = true; } // the start under way ends there, not where it was left
     if (this.waiting()) return;
@@ -3997,7 +4010,7 @@ Daemon.prototype.seek = async function (ms) {
     const c = this.cur;
     if (c && c.ru && (ms < c.ru.start || ms >= c.ru.end)) {
         const restore = { ms, paused: this.paused, height: c.height, restore: true };
-        return this.play(c.id, c.rect, c.fill, null, c.height, c.skip, restore, c.noUpscale, c.next, c.subs);
+        return this.play(c.id, c.rect, c.fill, null, c.ruAuto ? 'auto' : c.height, c.skip, restore, c.noUpscale, c.next, c.subs);
     }
     this.elapsed = ms;
     this.lastProgress = Date.now(); this.played = 0;
@@ -4124,12 +4137,14 @@ Daemon.prototype.onPlayerState = function (v) {
     if (v === 'PLAYER_STATE_STOP' && this.sawPlay) {
         this.sawPlay = false;
         const ru = this.cur && this.cur.ru;
-        if (ru && ru.end < ru.total && ru.end - this.elapsed < 4000) {
+        const broadcast = ru && this.cur.ruLive;
+        const nearEnd = ru && ru.end - this.elapsed < 4000;
+        if (nearEnd && !this.cur.ruEnded && (broadcast || ru.end < ru.total)) {
             this.advanceRu(this.cur).catch(e => this.log(e));
             return;
         }
-        if (!this.total || this.total - this.elapsed < 4000) {
-            if (this.loop && this.loopAgain()) return;
+        if (broadcast ? nearEnd : !this.total || this.total - this.elapsed < 4000) {
+            if (this.loop && !broadcast && this.loopAgain()) return;
             this.log('audio ended');
             this.stop('ended').catch((e) => this.log('stop: ' + e));
             return;

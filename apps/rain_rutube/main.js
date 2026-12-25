@@ -93,7 +93,7 @@ const SEARCH_MS = 8000;                                  // a search with no ans
 const SUGGEST = ['Music', 'News', 'Cars', 'Podcasts', 'Comedy', 'Trailers'];
 const SLOTS = ['BTN_S1', 'BTN_S2', 'BTN_S3', 'BTN_S4', 'BTN_S5', 'BTN_S6'];
 const TABS = ['home', 'results'];
-const NAMES = { diagnostics: 'Диагностика', catalog: 'Каталог', section: 'Каталог', home: 'Home', subs: 'Subscriptions', wl: 'Watch later', pl: 'Playlists', list: 'Playlist', results: 'Search', hist: 'History', health: 'Health check', remote: 'Phone remote', library: 'Library' };
+const NAMES = { settings: 'Настройки', diagnostics: 'Диагностика', catalog: 'Каталог', section: 'Каталог', home: 'Home', subs: 'Subscriptions', wl: 'Watch later', pl: 'Playlists', list: 'Playlist', results: 'Search', hist: 'History', health: 'Health check', remote: 'Phone remote', library: 'Library' };
 const FEED_MS = 15000;                                   // a feed with no answer by then is an error on screen
 const SIGNIN_URL = 'https://www.google.com/device';
 const APP_VERSION = String(mgu.SPEC.version).split('-')[0];   // (a localized build's "0.3.12-zh.cn.4": the release's)
@@ -215,7 +215,7 @@ mgu.run({
         const flash = (text) => { note = { text, until: Date.now() + 4000 }; dirty = true; };
         let toResults = false, searchLanding = true;
         const page = require('./search')({ settings, legacy: path.join(ctx.dataDir, 'recent.json'), model, t: translate, whole, message,
-            moving: () => noVideo(), type: () => typeSearch(true), run: (q) => search(q), menu: () => ui.open('MAIN'),
+            moving: () => noVideo(), type: () => typeSearch(true), run: (q) => search(q),
             changed: () => { showSlots(); vs('results').sy = 0; dirty = true; if (ctx.focus) ctx.focus('r:0:::type'); } });
         function openSearch() {
             searchLanding = true;
@@ -241,7 +241,7 @@ mgu.run({
             if (!quiet) ui.open('VIEW');
             return true;
         }
-        // the HMI's speller, parked or with Video while driving agreed to (the same lock as the picture): from the menu
+        // Ввод с клавиатуры доступен только на стоянке.
         // (an error or why not in its info line), or the Search page (left without a search: back on the page)
         function typeSearch(fromPage) {
             if (noVideo()) {
@@ -303,15 +303,9 @@ mgu.run({
         const QUALITIES = ['auto', '720', '480', '360'];   // app.json's Video quality values, in the button's order
         // queue: the list's videos after the one playing (next first); prevs: those before it (the nearest last)
         let queue = [], prevs = [], nextAt = 0;
-        const playable = (r) => r && !r.act && !r.live && (!r.webOnly || ctx.webPlayer) && /^(?:[\w-]{11}|[a-f0-9]{32})$/.test(r.id);
-        // a live stream (live:true): the service can't play it yet, so it is not asked; a short note on the page says so
+        const playable = (r) => r && !r.act && /^(?:[\w-]{11}|[a-f0-9]{32})$/.test(r.id);
         // stay: play it without showing the player (a steering-wheel skip while browsing, the sound playing on)
         function play(id, it, list, stay) {
-            if (it && it.webOnly && !ctx.webPlayer) {
-                flash(it.live ? 'Прямые эфиры пока не поддерживаются' : 'Лицензионное видео недоступно в этом плеере');
-                return;
-            }
-            if (it && it.live && !ctx.webPlayer) { flash(whole("Live videos can't be played yet")); return; }
             if (!stay) show('player');
             if (list) {
                 const i = list.findIndex((r) => r.id === id);
@@ -364,7 +358,7 @@ mgu.run({
         }
         function skipPrev(stay) {
             if (!model.id) return false;
-            if (model.elapsed > 3000 || !prevs.length) {
+            if ((!model.broadcast && model.elapsed > 3000) || !prevs.length) {
                 if (model.state === 'playing' || model.state === 'paused') model.skip(-model.elapsed);
                 else play(model.id, current(), null, stay);                  // ended or failed: from the start again
                 return true;
@@ -386,7 +380,7 @@ mgu.run({
         // at the video's end it plays again from 0 with nothing torn down: no `ended`, no Up next, no new lookup or audio
         // fetch, only a stream's video window from 0 (service 0.5.8, cap loop; an older one: no Repeat shown)
         const repeatOn = () => settings.get('repeat') === true;
-        const canRepeat = () => model.can('loop');
+        const canRepeat = () => !model.broadcast && model.can('loop');
         // Subtitles (service cap subs): asked with each play and download while on, drawn under the picture; the setting
         // shows only where the service has them (sheet.js leaves out a hidden one)
         const subsOn = () => settings.get('subtitles') === true && model.can('subs');
@@ -450,6 +444,7 @@ mgu.run({
         // the knob turned on the progress bar: 10 s a detent, one seek once it rests 350 ms (the bar moves at once)
         let pend = 0, pendT = null;
         function turnSeek(d) {
+            if (model.broadcast) return;
             if (model.state !== 'playing' && model.state !== 'paused') return;
             pend += d * 10000; wake();
             clearTimeout(pendT);
@@ -472,7 +467,7 @@ mgu.run({
         function tapDown(sx, sy) {
             const a = picArea, now = Date.now();
             downAt = { sx, sy, t: now };
-            if (!a || mode !== 'player' || !live() || !taps || now - taps.t > TAP_MS) return false;
+            if (!a || model.broadcast || mode !== 'player' || !live() || !taps || now - taps.t > TAP_MS) return false;
             const x = sx / a.s, y = sy / a.s, dir = third(a, x);
             // the first tap's side, near it, and not on a control that was there then (one it showed doesn't count)
             if (dir !== taps.dir || Math.abs(x - taps.x) > 240 || Math.abs(y - taps.y) > 240 || onCtl(taps.ctls, x, y)) return false;
@@ -816,10 +811,10 @@ mgu.run({
             if (mode === 'results' && !searchLanding) { openSearch(); return true; }
             if (mode === 'section') { goBack('catalog'); return true; }
             if (mode === 'diagnostics') { if (!diag.back()) goBack('home'); dirty = true; return true; }
-            if (mode === 'catalog') { goBack('home'); return true; }
+            if (mode === 'catalog' || mode === 'settings') { goBack('home'); return true; }
             if (mode === 'channel' && edge) { goBack(chanFrom); return true; }
             if (mode === 'list' && edge) { goBack('pl'); return true; }
-            // the question pages: as their Cancel (logs, Video while driving: the setting off) or OK (the clock warning)
+            // Назад отменяет отправку журнала или закрывает предупреждение.
             if (mode === 'logs') { if (!model.logs || model.logs.state !== 'sending') { model.dropLogs(); goBack(logsFrom); } return true; }   // (sending: stays for the code)
             if (mode === 'clock') { goBack(clockFrom); return true; }
             if (mode === 'news') { goBack(newsFrom); return true; }
@@ -830,9 +825,14 @@ mgu.run({
         /* ---------- video gate: on screen and parked; else off (sound plays on) ---------- */
         let ino = null, videoShown = false;
         const gpu = () => (ctx.display && ctx.display.gpu && ctx.display.gpu.native ? ctx.display.gpu : null);
+        let wasStopped = false;
         function sync() {
+            const stopped = !noVideo();
+            if (wasStopped && !stopped && settings.get('pause_on_move') === true &&
+                (model.state === 'playing' || model.state === 'preparing')) model.send({ cmd: 'pause' });
+            wasStopped = stopped;
             const shown = ui.isVisible('VIEW') && (!ui.hasFocus || ui.hasFocus('VIEW'));
-            const want = mode === 'player' && shown && !noVideo();
+            const want = mode === 'player' && shown && stopped;
             model.setWantVideo(want);
             // the file ytdec writes; a new one (ytdec restarted) is named to the renderer again
             let cur = null;
@@ -964,6 +964,15 @@ mgu.run({
                 cv.strokeRoundRect(x-18, y-15, 36, 30, 7, 3, c);
                 cv.polyline([[x-12,y],[x-6,y],[x-2,y-8],[x+3,y+8],[x+7,y],[x+12,y]], 3, c);
             }],
+            ['settings', 'Настройки', (cv, x, y, c, bg) => {
+                for (let i = 0; i < 8; i++) {
+                    const dx = Math.cos(i * Math.PI / 4), dy = Math.sin(i * Math.PI / 4);
+                    cv.line(x + 11*dx, y + 11*dy, x + 17*dx, y + 17*dy, 7, c);
+                }
+                cv.circle(x, y, 14, c);
+                cv.circle(x, y, 10, bg);
+                cv.circle(x, y, 5, c);
+            }],
         ];
         // pages of later packages: mode -> draw(cv), dispatched by render
         const PAGES = {};
@@ -972,7 +981,7 @@ mgu.run({
         const railSel = () => (mode === 'section' ? 'catalog' : mode === 'results' ? 'search' : mode === 'channel' ? 'subs' : mode === 'list' ? 'pl' : mode === 'signin' ? 'home' : mode);   // the entry lit
         function drawRail(cv) {
             const sel = railSel(), bottom = H + (cv.own ? cv.extra : 0);
-            const rail = [RAIL[1], RAIL[2], RAIL[0], RAIL[3]];
+            const rail = [RAIL[1], RAIL[2], RAIL[0], RAIL[3], RAIL[4]];
             const items = cv.own && model.active() ? rail.concat([PLAYING]) : rail;
             // where the kit runs the screen the entries share the whole strip, top to bottom (20/11: Badre saw an empty band
             // above Search); under the HMI's tabs they start below them, as before
@@ -1013,13 +1022,9 @@ mgu.run({
                 cv.fillRect(x, y + h - 5, pw, 5, C.red);
             }
             if (r.live) {
-                const lt = translate('LIVE'), lw = cv.textWidth(lt, 20, LITB) + 16;
+                const lt = 'В ЭФИРЕ', lw = cv.textWidth(lt, 20, LITB) + 16;
                 cv.roundRect(x + w - 8 - lw, y + h - 36, lw, 28, 6, '#cc0000');     // YouTube's live red
                 cv.text(lt, x + w - 16, y + h - 15, 20, '#ffffff', { literal: true, font: 'bold', align: 'right' });
-            }
-            if (r.webOnly && !ctx.webPlayer) {
-                cv.roundRect(x + 8, y + 8, 84, 28, 6, '#000000d0');
-                cv.text('На сайте', x + 16, y + 29, 17, '#ffffff', LITB);
             }
             if (r.duration_s > 0) {
                 const d = clock(r.duration_s * 1000), dw = cv.textWidth(d, 20, LITB) + 16;
@@ -1292,6 +1297,43 @@ mgu.run({
         let OFF2 = 'Установите RuTube service из MGU Store';
         const diag = require('./diagnostics')({ model, say, fit, C, W, H, flash, version: APP_VERSION,
             focus: () => focusKey, get X0() { return X0; }, get TOP() { return TOP; } });
+        PAGES.settings = function (cv) {
+            const right = W - 28, left = X0 + 620, top = TOP + 70;
+            const pitch = Math.min(100, Math.floor((H + (cv.own ? cv.extra : 0) - top - 8) / 5));
+            cv.text('Настройки', X0, TOP + 42, 34, C.text, LITB);
+            cv.text('RuTube ' + APP_VERSION, right, TOP + 40, 22, C.dim, { literal: true, align: 'right' });
+            function row(index, key, title, hint, options, fallback, apply) {
+                const y = top + index * pitch, cy = y + Math.floor(pitch / 2);
+                const value = settings.get(key), selected = value === undefined ? fallback : value;
+                cv.text(title, X0, cy - 3, 25, C.text, LITB);
+                cv.text(hint, X0, cy + 25, 20, C.dim, LIT);
+                const step = (right - left + 10) / options.length;
+                options.forEach(([v, label], i) => {
+                    const x = Math.round(left + step * i), w = Math.floor(step - 10);
+                    const id = 'pref:' + key + ':' + v, on = v === selected;
+                    cv.roundRect(x, cy - 29, w, 58, 14, on ? '#394557' : C.card);
+                    if (focusKey === id) cv.strokeRoundRect(x, cy - 29, w, 58, 14, 3, C.text);
+                    cv.text(label, x + w / 2, cy + 8, 23, on ? C.cyan : C.text, { literal: true, font: 'bold', align: 'center' });
+                    if (cv.own) cv.target(x, cy - 29, w, 58, () => {
+                        if (settings.get(key) === v) return;
+                        settings.set(key, v);
+                        if (apply) apply(v);
+                        changed();
+                    }, id, 14);
+                });
+                if (index < 4) cv.fillRect(X0, y + pitch, right - X0, 1, '#282c37');
+            }
+            row(0, 'quality', 'Качество видео', 'В режиме «Авто» качество зависит от скорости сети',
+                QUALITIES.map(q => [q, q === 'auto' ? 'Авто' : q + 'p']), 'auto', q => model.quality(q));
+            row(1, 'fill', 'Масштаб', 'При заполнении экрана края кадра обрезаются',
+                [[false, 'Вписать'], [true, 'Заполнить']], false, on => model.fill(on));
+            row(2, 'repeat', 'Повтор ролика', 'Не применяется к прямым эфирам',
+                [[false, 'Выкл'], [true, 'Вкл']], false, on => model.loop(on));
+            row(3, 'pause_on_move', 'При начале движения', 'Изображение доступно только на стоянке',
+                [[false, 'Только звук'], [true, 'Пауза']], false);
+            row(4, 'battery', 'Аккумулятор 12 В', 'Пауза на стоянке, если заряд ниже порога',
+                [['60', '60 %'], ['65', '65 %'], ['70', '70 %'], ['0', 'Выкл']], '65');
+        };
         PAGES.diagnostics = diag.draw;
         setInterval(() => { if (mode === 'diagnostics' && ui.isVisible('VIEW')) diag.request(); }, 3000);
         PAGES.health = require('./health')({ model, say, fit, t: whole, message: whole, count, C, focus: () => focusKey, edge: () => (FILL ? RX === 0 : null), get X0() { return X0; }, get TOP() { return TOP; }, H, W, get OFF() { return OFF; }, get OFF2() { return OFF2; } });
@@ -1314,15 +1356,11 @@ mgu.run({
                 if (focused) cv.strokeRoundRect(x, top, w, h, 12, 3, C.text);
             }
             if (row.searchRow === 'bar') {
-                const inputW = width - 190;
-                button(0, X0, y, inputW, 68, C.ph);
-                button(1, right - 172, y, 172, 68, C.ph);
+                button(0, X0, y, width, 68, C.ph);
                 if (!visible) return;
                 RAIL[0][2](cv, X0 + 34, y + 34, C.dim);
                 const label = noVideo() ? row.items[0].sub : 'Поиск на RUTUBE';
-                cv.text(fit(cv, label, 26, inputW - 84, LIT), X0 + 70, y + 43, 26, C.dim, LIT);
-                for (let i = -1; i <= 1; i++) cv.roundRect(right - 144, y + 32 + i * 9, 26, 3, 1, C.text);
-                cv.text(row.items[1].title, right - 99, y + 42, 24, C.text, LITB);
+                cv.text(fit(cv, label, 26, width - 84, LIT), X0 + 70, y + 43, 26, C.dim, LIT);
             } else if (row.searchRow === 'history') {
                 button(0, right - 268, y + 6, 268, 56, C.ph);
                 if (!visible) return;
@@ -1511,6 +1549,11 @@ mgu.run({
             cv.target(MID - w / 2, y, w, h, () => { goBack(newsFrom); dirty = true; }, 'news:ok', 38);
             return undefined;
         }
+        function liveBadge(cv, x, y) {
+            cv.roundRect(x, y, 142, 40, 10, C.red);
+            cv.circle(x + 19, y + 20, 5, '#ffffff');
+            cv.text('В ЭФИРЕ', x + 34, y + 28, 22, '#ffffff', LITB);
+        }
         function drawPlayer(cv) {
             cv.fillRect(0, TOP, W, H - TOP, videoShown ? '#000000' : C.bg);
             if (videoShown) cv.fillRect(BOX.x, BOX.y, BOX.w, BOX.h, '#000000');
@@ -1518,6 +1561,7 @@ mgu.run({
             // (the subtitle above the progress bar's scrim when it shows)
             if (videoShown) { const vr = vbox(BOX.x, BOX.y, BOX.w, BOX.h); cv.video(VID, ...vr, 0); drawSubs(cv, ...vr, model.total > 0 && model.active() && model.state !== 'preparing' ? bot - 120 : 0); }
             const cx = BOX.x + BOX.w / 2, cy = BOX.y + BOX.h / 2 - 10;
+            if (model.broadcast && model.state === 'playing') liveBadge(cv, BOX.x + 30, bot - 65);
             // the title and channel over a scrim at the top
             if (model.title) {
                 cv.gradientRect(BOX.x, BOX.y, BOX.w, 130, [[0, '#000000d0'], [1, '#00000000']]);
@@ -1564,7 +1608,7 @@ mgu.run({
          */
         const OVK = ['ov:back', 'ov:ask', 'ov:notes', 'ov:subs', 'ov:qr', 'ov:close', 'ov:repeat', 'ov:rw', 'ov:play', 'ov:ff', 'ov:q', 'ov:zoom', 'ov:bar'];
         const ovKeys = () => {
-            const k = OVK.filter((x) => (x !== 'ov:repeat' || canRepeat()) && (x !== 'ov:notes' || (canPane('comments') && model.id)) && (x !== 'ov:subs' || (model.can('subs') && model.id)) && (x !== 'ov:ask' || (canPane('ask') && model.id)));
+            const k = OVK.filter((x) => (!model.broadcast || !['ov:rw', 'ov:ff', 'ov:bar'].includes(x)) && (x !== 'ov:repeat' || canRepeat()) && (x !== 'ov:notes' || (canPane('comments') && model.id)) && (x !== 'ov:subs' || (model.can('subs') && model.id)) && (x !== 'ov:ask' || (canPane('ask') && model.id)));
             const q = k.indexOf('ov:qr');
             return model.can('download') && model.id ? k.slice(0, q).concat('ov:dl', k.slice(q)) : k;
         };
@@ -1636,12 +1680,12 @@ mgu.run({
                 cv.fillRect(dir > 0 ? x + 17 : x - 26, cy - 26, 9, 52, c);
             }, skipBtn(dir));
             if (live) {
-                skip('ov:rw', mid - 300, -1);
+                if (!model.broadcast) skip('ov:rw', mid - 300, -1);
                 big('ov:play', mid - 100, 72, true, () => model.toggle(), (c) => {
                     if (model.state === 'paused') tri(cv, mid - 92, cy, 60, c);
                     else { cv.roundRect(mid - 124, cy - 32, 16, 64, 4, c); cv.roundRect(mid - 92, cy - 32, 16, 64, 4, c); }
                 });
-                skip('ov:ff', mid + 100, 1);
+                if (!model.broadcast) skip('ov:ff', mid + 100, 1);
             }
             else if (model.state === 'error' && model.id) big('ov:play', mid - 100, 72, true, again, (c) => retryGlyph(cv, mid - 100, cy, 30, c));
             if (model.active()) {
@@ -1821,12 +1865,12 @@ mgu.run({
                     cv.quad([[x - 1 * dir, cy - 29], [x + 9 * dir, cy - 21], [x - 1 * dir, cy - 13], [x - 1 * dir, cy - 29]], c);
                     cv.text('10', x, cy + 7, 18, c, { literal: true, font: 'bold', align: 'center' });
                 }, skipBtn(dir));
-                skip('ov:rw', cx - (pane ? 180 : 210), -1);
+                if (!model.broadcast) skip('ov:rw', cx - (pane ? 180 : 210), -1);
                 ctl('ov:play', cx, cy, 58, () => model.toggle(), (c) => {
                     if (model.state === 'paused') tri(cv, cx + 5, cy, 46, c);
                     else { cv.roundRect(cx - 17, cy - 22, 12, 44, 3, c); cv.roundRect(cx + 5, cy - 22, 12, 44, 3, c); }
                 });
-                skip('ov:ff', cx + (pane ? 180 : 210), 1);
+                if (!model.broadcast) skip('ov:ff', cx + (pane ? 180 : 210), 1);
                 // right: Video quality (a press takes the next one; the video starts again there) and zoom (fill crops)
                 const qv = String(settings.get('quality') || 'auto'), fl = settings.get('fill') !== false, qx = SW - (pane ? 260 : 330), zx = SW - (pane ? 110 : 150);
                 ctl('ov:q', qx, cy, 42, () => { const q = QUALITIES[(QUALITIES.indexOf(qv) + 1) % QUALITIES.length]; settings.set('quality', q); model.quality(q); },
@@ -1847,6 +1891,7 @@ mgu.run({
             // bottom: the progress bar (the track, the part played, the scrubber) and the times; its target recorded
             // last (after Skip and Start over): the knob seeks there, so turning ends on it
             let barT = null;
+            if (model.broadcast && model.state === 'playing') liveBadge(cv, LX + 40, SH - 74);
             if (model.total > 0 && live) {
                 cv.gradientRect(0, SH - 150, SW, 150, [[0, '#00000000'], [1, '#000000d8']]);
                 const x0 = LX + 40, w = SW - x0 - 40, y = SH - 66, el = shownAt(), fx = x0 + Math.round(w * Math.min(1, el / model.total)), bf = focusKey === 'ov:bar';

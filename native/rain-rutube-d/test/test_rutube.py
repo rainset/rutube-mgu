@@ -27,13 +27,44 @@ class TestRu(unittest.TestCase):
         with self.assertRaises(ValueError):
             list(rutube.samples(b'bad'))
 
+    def test_live(self):
+        info = dict(video_id=VID, acl_access={'allowed': True}, is_licensed=True,
+                    live_streams={'hls': [{'url': BASE+'master'}]})
+        master = ('#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=640x360,CODECS="avc1.64001f,mp4a.40.2"\nsd\n'
+                  '#EXT-X-STREAM-INF:RESOLUTION=1280x720,CODECS="avc1.64001f,mp4a.40.2"\nhd')
+        def manifest(seq):
+            return '#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:%d\n'%seq + ''.join('#EXTINF:4,\n%d.ts\n'%n for n in range(seq, seq+6))
+        def fake(url):
+            if 'play/options' in url:
+                return json.dumps(info).encode(), url
+            return (master if url.endswith('master') else manifest(10)).encode(), url
+        with patch.object(rutube, 'read', side_effect=fake):
+            meta, w, h, stream = rutube.playlist(VID, 480)
+            self.assertEqual((meta['duration_s'], w, h, stream.seq), (0, 640, 360, 10))
+            self.assertEqual(rutube.live_batch(stream, None)[1], 2)
+            self.assertEqual(rutube.playlist(VID, 720)[1], 1280)
+            for field in ('is_paid', 'is_private', 'is_hidden', 'is_adult'):
+                info[field] = True
+                with self.assertRaises(ValueError):
+                    rutube.playlist(VID, 720)
+                del info[field]
+            info['drm_token'] = 'locked'
+            with self.assertRaises(ValueError):
+                rutube.playlist(VID, 720)
+        with patch.object(rutube, 'read', return_value=(manifest(25).encode(), BASE)):
+            latest, i = rutube.live_batch(stream, 14)
+            self.assertEqual(latest.items[i][1], BASE+'27.ts')
+        with patch.object(rutube, 'read', return_value=((manifest(30)+'#EXT-X-KEY:METHOD=AES-128').encode(), BASE)):
+            with self.assertRaises(ValueError):
+                rutube.media(BASE)
+
     def test_play(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
             subprocess.run(['ffmpeg', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=25',
                             '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-t', '4', '-c:v', 'libx264',
                             '-g', '50', '-c:a', 'aac', '-f', 'hls', '-hls_time', '2', 'clip.m3u8'], cwd=d, check=True)
-            info = dict(video_id=VID, acl_access={'allowed': True}, duration=4000, title='Тест', video_balancer={'m3u8': BASE+'master'})
+            info = dict(video_id=VID, acl_access={'allowed': True}, is_licensed=True, duration=4000, title='Тест', video_balancer={'m3u8': BASE+'master'})
             def fake(url, limit=None):
                 if 'play/options' in url:
                     return json.dumps(info).encode(), url

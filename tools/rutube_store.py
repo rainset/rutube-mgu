@@ -29,7 +29,7 @@ with tarfile.open(source) as old, tarfile.open(toolfile, 'w:gz', format=tarfile.
     manifest = json.loads(old.extractfile('component.json').read().decode().replace('jap-ridetube-d', tool['id']))
     manifest['version'] = tool['version']
     manifest['title'] = 'RuTube service'
-    manifest['description'] = 'ID7. Экспериментальная сборка с поддержкой открытых записей RUTUBE.'
+    manifest['description'] = 'ID7. Экспериментальная сборка с поддержкой открытых записей и прямых эфиров RUTUBE.'
     manifest['files'].append(dict(path='rutube.py', mode='0644'))
     local = {'rutube.py', 'ytfetch.py', 'ytd.js', 'remote.js', 'thumb.js', 'health.js', 'oapgen.js'}
     def local_path(name):

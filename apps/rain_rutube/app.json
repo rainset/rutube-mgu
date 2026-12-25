@@ -2,7 +2,7 @@
   "id": "rain_rutube",
   "title": "RuTube",
   "description": "Неофициальный клиент RUTUBE для BMW MGU с iDrive 7. Экспериментальная версия для проверки на стоянке.",
-  "version": "0.1.3",
+  "version": "0.1.5",
   "license": "GPL-3.0-or-later",
   "vendor": "custom",
   "loggingId": "RRT1",
@@ -246,6 +246,12 @@
     {
       "key": "store_proxy",
       "label": "Use the MGU Store's proxy when one is set there (Settings → Proxy in the Store; off: direct)",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "pause_on_move",
+      "label": "Пауза при начале движения",
       "type": "bool",
       "default": false
     },

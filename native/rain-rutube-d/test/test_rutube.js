@@ -35,7 +35,7 @@ service.fetch = async (req) => {
     assert.deepStrictEqual(home.shelves.map(x => x.title), ['Shorts', 'Кино']);
     assert.strictEqual(home.items.length, 2);
     assert(!home.items[1].webOnly);
-    assert(service.ruItems([{ ...video, is_licensed: true }], 1)[0].webOnly);
+    assert(!service.ruItems([{ ...video, is_licensed: true }], 1)[0].webOnly);
     const shorts = await service.homeRu('section', 'shorts');
     assert.strictEqual(shorts.items.length, 1);
     assert.strictEqual(shorts.shelves[0].shorts, true);
@@ -66,7 +66,11 @@ service.fetch = async (req) => {
         return page([{ items: [{ tab_name: 'ТВ', childs: [{ id, is_livestream: true }] }] }]);
     };
     const tv = await service.homeRu('section', 'live');
-    assert(tv.items[0].webOnly && tv.items[0].live);
+    assert(!tv.items[0].webOnly && tv.items[0].live);
+    model.onMsg({ ev: 'state', state: 'playing', id, live: true });
+    assert(model.broadcast && !model.seekTo(5000));
+    model.onMsg({ ev: 'state', state: 'playing', id });
+    assert(!model.broadcast);
     assert((await service.homeRu('section', '../test')).error);
     service.fetch = async () => ({ status: 503 });
     assert((await service.homeRu()).error);
