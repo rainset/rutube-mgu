@@ -1,9 +1,15 @@
-# Сборка RuTube 0.1.8
+# Сборка RuTube 0.2.0
 
-Из корня проекта с Python 3 и Node.js выполните следующие команды. Для проверки медиадорожек нужны ffmpeg и ffprobe. Скрипт проверяет контрольные суммы двух исходных архивов. Если исходный релиз обновился и файл исчез, нужна сохранённая копия именно этой версии.
+Из корня проекта с Python 3, Node.js и Rust выполните следующие команды. Для проверки медиадорожек нужны ffmpeg и ffprobe. Скрипт проверяет контрольные суммы двух исходных архивов. Если исходный релиз обновился и файл исчез, нужна сохранённая копия именно этой версии.
 
 ```sh
 mkdir -p dist
+manifest=native/rain-rutube-d/rust/Cargo.toml
+cargo test --locked --release --manifest-path "$manifest"
+cargo build --locked --release --manifest-path "$manifest"
+# На Linux x86-64 с musl-tools. Для других систем нужен кросс-компилятор под musl.
+rustup target add x86_64-unknown-linux-musl
+CC_x86_64_unknown_linux_musl=musl-gcc cargo build --locked --release --manifest-path "$manifest" --target x86_64-unknown-linux-musl
 curl -fL 'https://github.com/JustAnotherPU/ridetube/releases/download/catalog/jap-ridetube-d@0.5.15.tgz' -o dist/upstream-service.tgz
 curl -fL 'https://github.com/JustAnotherPU/mgu-apps/releases/download/catalog/jap-node22%4022.23.4.tgz' -o dist/jap-node22@22.23.4.tgz
 python3 tools/rutube_store.py dist/upstream-service.tgz
@@ -13,11 +19,17 @@ node native/rain-rutube-d/test/test_ru_diagnostics.js
 python3 -I native/rain-rutube-d/test/test_rutube.py
 ```
 
-Каталог и приложения находятся в `dist/release-0.1.8/`. Пакет приложения не включает BMW SDK. Сборка сервиса повторно использует декодер и архив yt-dlp из исходного архива версии 0.5.15. [Исходники декодера](native/ytdec), [сборка yt-dlp](native/rain-rutube-d/tools/build_pyz.sh), [исходники Node.js 22.23.4](https://github.com/nodejs/node/tree/v22.23.4).
+Каталог и приложения находятся в `dist/release-0.2.0/`. Пакет приложения не включает BMW SDK. Сборка сервиса повторно использует декодер и архив yt-dlp из исходного архива версии 0.5.15. [Исходники декодера](native/ytdec), [сборка yt-dlp](native/rain-rutube-d/tools/build_pyz.sh), [исходники Node.js 22.23.4](https://github.com/nodejs/node/tree/v22.23.4).
 
 Значок меню ID7 занимает 106×106 пикселей на прозрачном холсте 140×140. Для MGU Store используется отдельный файл store-icon.png размером 180×180.
 
 Для обновления поднимите версии изменённых компонентов в манифестах и константу VERSION сервиса. Сохраните идентификаторы. Выпустите новые архивы и обновите catalog.json в релизе с тегом catalog по [правилам MGU Store](https://github.com/robertnisipeanu/mgu-store/blob/main/docs/PUBLISHING.md). Сначала проверьте доступность файлов и SHA-256, затем обновите каталог.
+
+## Rust в версии 0.2.0
+
+В обычном режиме `rutube-core` получает страницы, обрабатывает поиск и обложки, выбирает публичный HLS и готовит окна H.264/AAC в памяти. Сервис запускает его от сетевого UID. Управление BMW MediaPlayer, доступ к системным журналам и связь с приложением остаются в Node.js. При настроенном прокси используется прежняя реализация. Декодер ytdec остаётся на C++. Эмулятор Mac использует веб-плеер для просмотра.
+
+[Замеры и проверка потока](docs/rust-bench.md). На машине нужно отдельно проверить запуск сервиса, звук, синхронизацию, работу при потере сети и обновление с предыдущей версии.
 
 ## Диагностика
 

@@ -50,6 +50,12 @@ async function until(test) {
     cp.execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'color=s=160x90:r=25',
         '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-t', '66', '-c:v', 'libx264', '-g', '50',
         '-c:a', 'aac', '-f', 'hls', '-hls_time', '2', 'clip.m3u8'], { cwd: root });
+    if (process.env.RU_TEST_CORE) {
+        d.opts.core = path.resolve(process.env.RU_TEST_CORE);
+        assert(d.canUseCore());
+        d.spawnFetchUid = (cmd, args) => cp.spawn(cmd[0], args, { env: { RU_FIXTURES: root } });
+        d.spawnJob = () => { throw Error('Rust required'); };
+    }
     await d.play(id, '800x480');
     assert.strictEqual(d.state, 'playing', d.ring.join('\n'));
     for (const end of [2000, 32000, 62000, 66000]) {

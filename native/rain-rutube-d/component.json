@@ -1,7 +1,7 @@
 {
   "id": "rain-rutube-d",
   "kind": "tool",
-  "version": "0.1.5",
+  "version": "0.2.0",
   "license": "GPL-3.0-or-later",
   "title": "RuTube service",
   "description": "ID7. Экспериментальная сборка с поддержкой открытых записей и прямых эфиров RUTUBE.",
@@ -18,6 +18,11 @@
     "ID7"
   ],
   "files": [
+    {
+      "path": "rutube-core",
+      "from": "rust/target/x86_64-unknown-linux-musl/release/rutube-core",
+      "mode": "0755"
+    },
     {
       "path": "ytd.js",
       "from": "ytd.js",

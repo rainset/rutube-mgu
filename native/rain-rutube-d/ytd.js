@@ -27,7 +27,7 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.1.5';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.2.0';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
 const BUILT = '2026-11-29';
@@ -52,6 +52,7 @@ function defaults() {
         oapgen: path.join(here, 'oapgen.js'),
         someipGenCmd: [process.execPath, __filename, '--someip-gen'],
         someipRetryMs: 5000, // the SOME/IP services not up yet (boot): tried again after this
+        core: path.join(here, 'rutube-core'),
         ytdec: env.MGU_YT_YTDEC || path.join(here, 'ytdec'),
         cacheDir: env.MGU_YT_CACHE || '/var/opt/rain-rutube-d/cache',
         logDir: env.MGU_YT_LOGDIR || '/var/opt/rain-rutube-d/log',
@@ -2091,6 +2092,7 @@ Daemon.prototype.onClient = function (c) {
     c.on('close', () => {
         if (this.client !== c) return;
         this.client = null;
+        this.closeCore();
         this.log('client gone: stop');
         this.rc.off('the app went away');
         this.stop('idle').catch((e) => this.log('stop: ' + e));
@@ -2100,11 +2102,48 @@ Daemon.prototype.emit = function (o) {
     if (!this.client) return;
     try { this.client.write(JSON.stringify(o) + '\n'); } catch (e) { this.log('emit: ' + e.message); }
 };
+// Системный процесс сохраняет доступ к BMW. Сеть и декодирование обложек работают от fetch UID.
+Daemon.prototype.closeCore = function () {
+    const child = this.ruCore;
+    this.ruCore = null;
+    if (child) child.kill();
+};
+Daemon.prototype.canUseCore = function () {
+    // Для настроенного прокси сохраняем прежний транспорт и его правила.
+    return this.opts.core && fs.existsSync(this.opts.core) && !this.proxySetting();
+};
+Daemon.prototype.requestCore = function (m) {
+    if (!this.ruCore) {
+        const child = this.ruCore = this.spawnFetchUid([this.opts.core], [], true);
+        child.stdin.on('error', () => {});
+        child.stderr.resume();
+        const lines = readline.createInterface({ input: child.stdout });
+        lines.on('line', line => {
+            if (child !== this.ruCore) return;
+            try {
+                const event = JSON.parse(line);
+                if (['results', 'catalog', 'feed', 'thumb', 'error'].includes(event.ev)) this.emit(event);
+            } catch (e) { this.log('RuTube: некорректный ответ Rust'); }
+        });
+        child.on('error', () => this.log('RuTube: ошибка запуска Rust'));
+        child.on('close', () => {
+            if (this.ruCore !== child) return;
+            this.ruCore = null;
+            this.emit({ ev: 'error', msg: 'RuTube: служба остановилась' });
+        });
+    }
+    const line = JSON.stringify(m);
+    if (Buffer.byteLength(line) < 16384 && this.ruCore.stdin.writableLength < 65536) this.ruCore.stdin.write(line + '\n');
+};
 Daemon.prototype.onLine = function (line) {
     let m;
     try { m = JSON.parse(line); } catch (e) { return this.emit({ ev: 'error', msg: 'bad json' }); }
     if (!m || typeof m.cmd !== 'string') return this.emit({ ev: 'error', msg: 'no cmd' });
     this.usedAt = Date.now();
+    if (['feed', 'catalog', 'search', 'thumb'].includes(m.cmd)) {
+        if (this.canUseCore()) return this.requestCore(m);
+        this.closeCore();
+    }
     if (typeof m.id === 'string') this.see(m.cmd === 'playlist' ? 'p' : m.cmd === 'channel' ? 'c' : 'v', m.id);
     if (isRu(m.id) && ['comments', 'replies', 'moments', 'summary', 'ask'].includes(m.cmd))
         return this.emit({ ev: m.cmd, id: m.id, error: 'Только для YouTube' });
@@ -3040,7 +3079,7 @@ Daemon.prototype.ruDiagnostics = function (clear) {
     const rss = child => child && child.pid ? ruMemory('/proc/' + child.pid + '/status', 'VmRSS') : 0;
     this.emit({ ev: 'ru_diag', version: VERSION, state: this.state, error, cleared: clear && !error,
         total: ruMemory('/proc/meminfo', 'MemTotal'), available: ruMemory('/proc/meminfo', 'MemAvailable'),
-        service: process.memoryUsage().rss, fetcher: rss(this.fetcher), decoder: rss(this.child),
+        service: process.memoryUsage().rss + (rss(this.ruCore) || 0), fetcher: rss(this.fetcher), decoder: rss(this.child),
         buffer: ruBuffer(this.ram), limit: this.ram ? this.opts.ramBudget : null,
         logs: [clean(this.ring), clean(decoder), clean(this.audio.diag)] });
 };
@@ -3270,7 +3309,9 @@ Daemon.prototype.startRu = async function (c, ms) {
     mkdirp(dir);
     fs.chmodSync(dir, VIDEO_DIR_MODE);
     this.chownFetch(dir);
-    const child = this.spawnJob(['fetch', '--cache-dir', this.ytc(), '--height', String(c.height),
+    const child = this.canUseCore() ? this.spawnFetchUid([this.opts.core],
+        ['stream', c.id, dir, String(c.height), String(Math.max(0, Math.floor(ms || 0))), c.ruAuto ? 'auto' : 'fixed'], true)
+        : this.spawnJob(['fetch', '--cache-dir', this.ytc(), '--height', String(c.height),
         '--stream', '30000,0', '--video-dir', dir, '--start-ms', String(ms)].concat(c.ruAuto ? ['--ru-auto'] : [], this.pyzArgs(), ['--', c.id, dir]));
     this.fetcher = child;
     this.preparing = c.id;
