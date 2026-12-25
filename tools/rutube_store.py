@@ -21,7 +21,8 @@ out.mkdir(parents=True, exist_ok=True)
 appfile = out / ('rain_rutube@' + app['version'] + '.tgz')
 strip_sdk(root/'dist'/appfile.name, appfile, 0)
 icon = 'rain_rutube.png'
-shutil.copy(root/'apps/rain_rutube/icon.png', out/icon)
+# Для магазина используем исходный логотип, для меню ID7 — значок с полями.
+shutil.copy(root/'apps/rain_rutube/store-icon.png', out/icon)
 tool = json.loads((service/'component.json').read_text())
 toolfile = out / ('rain-rutube-d@' + tool['version'] + '.tgz')
 with tarfile.open(source) as old, tarfile.open(toolfile, 'w:gz', format=tarfile.USTAR_FORMAT) as new:
