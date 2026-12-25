@@ -8,7 +8,7 @@
 
 | Где доступна сборка | RuTube | RuTube service |
 | --- | --- | --- |
-| [MGU Store через GitHub Releases](https://github.com/rainset/rutube-mgu/releases/tag/catalog) | 0.1.8 | 0.1.5 |
+| [MGU Store через GitHub Releases](https://github.com/rainset/rutube-mgu/releases/tag/catalog) | 0.2.0 | 0.2.0 |
 | [Исходники в main](RUTUBE.md) | 0.2.0 | 0.2.0 |
 
 В версии 0.2.0 ядро на Rust загружает разделы, выполняет поиск, обрабатывает обложки и готовит потоки H.264/AAC. Для подключений через прокси сохранён прежний обработчик. [Сравнение версий на Mac](docs/rust-bench.md).
