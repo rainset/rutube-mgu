@@ -1405,11 +1405,13 @@ mgu.run({
                         if (!th) model.wantThumb(id);
                         return th && canvas.place && slot(id, th);
                     };
-                    const pic = picture(cover && cover.id), icon = picture(entry.id);
+                    const pic = picture(cover && cover.id);
                     if (pic) {
                         canvas.picture(pic, x - 76, y - 76, 152, 152, 0);
-                        if (icon) canvas.picture(icon, x - TW/2 + 16, y - 60, 30, 30, 0);
-                    } else if (icon) canvas.picture(icon, x - 40, y - 40, 80, 80, 0);
+                        return;
+                    }
+                    const icon = picture(entry.id);
+                    if (icon) canvas.picture(icon, x - 40, y - 40, 80, 80, 0);
                     else canvas.text(entry.title[0], x, y + 22, 64, color, { literal: true, font: 'bold', align: 'center' });
                 },
                 act: () => {
