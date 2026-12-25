@@ -1,4 +1,4 @@
-# Сборка RuTube 0.2.1
+# Сборка RuTube 0.2.2
 
 Из корня проекта с Python 3, Node.js и Rust выполните следующие команды. Для проверки медиадорожек нужны ffmpeg и ffprobe. Скрипт проверяет контрольные суммы двух исходных архивов. Если исходный релиз обновился и файл исчез, нужна сохранённая копия именно этой версии.
 
@@ -19,7 +19,7 @@ node native/rain-rutube-d/test/test_ru_diagnostics.js
 python3 -I native/rain-rutube-d/test/test_rutube.py
 ```
 
-Каталог и приложения находятся в `dist/release-0.2.1/`. Пакет приложения не включает BMW SDK. Сборка сервиса повторно использует декодер и архив yt-dlp из исходного архива версии 0.5.15. [Исходники декодера](native/ytdec), [сборка yt-dlp](native/rain-rutube-d/tools/build_pyz.sh), [исходники Node.js 22.23.4](https://github.com/nodejs/node/tree/v22.23.4).
+Каталог и приложения находятся в `dist/release-0.2.2/`. Пакет приложения не включает BMW SDK. Сборка сервиса повторно использует декодер и архив yt-dlp из исходного архива версии 0.5.15. [Исходники декодера](native/ytdec), [сборка yt-dlp](native/rain-rutube-d/tools/build_pyz.sh), [исходники Node.js 22.23.4](https://github.com/nodejs/node/tree/v22.23.4).
 
 Значок меню ID7 занимает 106×106 пикселей на прозрачном холсте 140×140. Для MGU Store используется отдельный файл store-icon.png размером 180×180.
 
