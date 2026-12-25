@@ -8,7 +8,7 @@
 
 | Где доступна сборка | RuTube | RuTube service |
 | --- | --- | --- |
-| [MGU Store через GitHub Releases](https://github.com/rainset/rutube-mgu/releases/tag/catalog) | 0.2.0 | 0.2.0 |
+| [MGU Store через GitHub Releases](https://github.com/rainset/rutube-mgu/releases/tag/catalog) | 0.2.1 | 0.2.0 |
 | [Исходники в main](RUTUBE.md) | 0.2.1 | 0.2.0 |
 
 В 0.2.1 лупа открывает историю поиска. Для ввода выберите строку поиска. Повторный вход в каталог запрашивает недостающие разделы.
