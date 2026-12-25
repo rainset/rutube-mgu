@@ -1,0 +1,277 @@
+{
+  "id": "rain_rutube",
+  "title": "RuTube",
+  "description": "Неофициальный клиент RUTUBE для BMW MGU с iDrive 7. Экспериментальная версия для проверки на стоянке.",
+  "version": "0.1.0",
+  "license": "GPL-3.0-or-later",
+  "vendor": "custom",
+  "loggingId": "RRT1",
+  "iconGlyph": "RT",
+  "signals": {
+    "de.bmw.infotainment.vehicle.Vehicle2": {
+      "statusCarSpeed2": "rs"
+    },
+    "de.bmw.infotainment.vehicle.CDS": {
+      "statusBattery2": "rs"
+    },
+    "de.bmw.infotainment.controlelements.SteeringWheelPushButton": {
+      "statusSearchSwitch1": "rs",
+      "_optional": "the steering wheel's next / previous"
+    },
+    "de.bmw.infotainment.controlelements.FrontCCU": {
+      "ccsControlTouchCCU": "w",
+      "_optional": "touch mode on the controller's touchpad while RideTube shows (two fingers scroll)"
+    },
+    "de.bmw.infotainment.ControllerElements": {
+      "ZBETouchFrontSide": "rs"
+    },
+    "org.genivi.am.commandinterface.CommandControl": {
+      "_instances": "1",
+      "_methods": [
+        "getListMainSinks",
+        "getListMainSinkSoundProperties"
+      ],
+      "_broadcasts": [
+        "volumeChanged",
+        "sinkMuteStateChanged",
+        "mainSinkSoundPropertyChanged",
+        "sinkNotification"
+      ]
+    }
+  },
+  "screens": [
+    {
+      "name": "VIEW",
+      "kind": "canvas",
+      "title": "RuTube",
+      "hmi": false,
+      "fill": true,
+      "bg": "#0f0f0f",
+      "buttons": [
+        [
+          "BTN_PLAY",
+          "Play"
+        ],
+        [
+          "BTN_RW",
+          "-10 s"
+        ],
+        [
+          "BTN_FF",
+          "+10 s"
+        ],
+        [
+          "BTN_LIST",
+          "Player"
+        ],
+        [
+          "BTN_FIND",
+          "Search"
+        ]
+      ]
+    },
+    {
+      "name": "MAIN",
+      "kind": "menu",
+      "title": "RuTube",
+      "settings": true,
+      "items": [
+        [
+          "button",
+          "BTN_SEARCH",
+          "Search"
+        ],
+        [
+          "text",
+          "MAIN_INFO",
+          ""
+        ],
+        [
+          "button",
+          "BTN_NOW",
+          "Now playing"
+        ],
+        [
+          "button",
+          "BTN_CLOSE",
+          "Close video"
+        ],
+        [
+          "button",
+          "BTN_REPEAT",
+          "Repeat off"
+        ],
+        [
+          "button",
+          "BTN_RESULTS",
+          "Results"
+        ],
+        [
+          "button",
+          "BTN_HOME",
+          "Home"
+        ],
+        [
+          "button",
+          "BTN_S1",
+          ""
+        ],
+        [
+          "button",
+          "BTN_S2",
+          ""
+        ],
+        [
+          "button",
+          "BTN_S3",
+          ""
+        ],
+        [
+          "button",
+          "BTN_S4",
+          ""
+        ],
+        [
+          "button",
+          "BTN_S5",
+          ""
+        ],
+        [
+          "button",
+          "BTN_S6",
+          ""
+        ],
+        [
+          "text",
+          "MAIN_SB",
+          "Skip data: SponsorBlock (sponsor.ajay.app), CC BY-NC-SA 4.0"
+        ]
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "key": "language",
+      "label": "Language",
+      "type": "choice",
+      "default": "auto",
+      "options": [
+        [
+          "auto",
+          "Auto"
+        ],
+        [
+          "en",
+          "English"
+        ],
+        [
+          "fr",
+          "Français"
+        ],
+        [
+          "nl",
+          "Nederlands"
+        ],
+        [
+          "de",
+          "Deutsch"
+        ],
+        [
+          "es",
+          "Español"
+        ],
+        [
+          "it",
+          "Italiano"
+        ],
+        [
+          "pt",
+          "Português"
+        ],
+        [
+          "pl",
+          "Polski"
+        ],
+        [
+          "ru",
+          "Русский"
+        ],
+        [
+          "zh-CN",
+          "中文"
+        ],
+        [
+          "ko",
+          "한국어"
+        ]
+      ]
+    },
+    {
+      "key": "fill",
+      "label": "Fill the screen (crops the video; off: black side bars)",
+      "type": "bool",
+      "default": false,
+      "reset": 2
+    },
+    {
+      "key": "quality",
+      "label": "Video quality",
+      "type": "choice",
+      "default": "auto",
+      "options": [
+        [
+          "auto",
+          "Auto (720p on Wi-Fi, 480p on phone data)"
+        ],
+        [
+          "720",
+          "720p"
+        ],
+        [
+          "480",
+          "480p (less data)"
+        ],
+        [
+          "360",
+          "360p (least data)"
+        ]
+      ]
+    },
+    {
+      "key": "repeat",
+      "label": "Repeat: play the video again when it ends",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "store_proxy",
+      "label": "Use the MGU Store's proxy when one is set there (Settings → Proxy in the Store; off: direct)",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "battery",
+      "label": "Parked: pause when the 12 V battery is under",
+      "type": "choice",
+      "default": "65",
+      "options": [
+        [
+          "60",
+          "60 %"
+        ],
+        [
+          "65",
+          "65 %"
+        ],
+        [
+          "70",
+          "70 %"
+        ],
+        [
+          "0",
+          "Never"
+        ]
+      ]
+    }
+  ]
+}
