@@ -686,12 +686,17 @@ async function appFrames() {
         await hu.loopFn();
         disp.pageTargets.find((t) => t.key === 'rail:settings').run();
         await sleep(50); await hu.loopFn();
+        const audioOptions = () => keys().filter(k => k.startsWith('pref:pause_on_move:'));
+        assert.strictEqual(audioOptions().length, 2);
         const pref = disp.pageTargets.find((t) => t.key === 'pref:video_driving:true');
         assert.ok(pref, 'settings: the «Видео в движении» switch: ' + keys());
         pref.run();
         assert.strictEqual(hu.ctx.settings.get('video_driving'), true, 'settings: Вкл turns video_driving on');
         await hu.loopFn();
+        assert.deepStrictEqual(audioOptions(), []);
         disp.pageTargets.find((t) => t.key === 'pref:video_driving:false').run();
+        await sleep(100); await hu.loopFn();
+        assert.strictEqual(audioOptions().length, 2);
         assert.strictEqual(hu.ctx.settings.get('video_driving'), false, 'settings: Выкл turns it off again');
         disp.onBack(true);
         await hu.loopFn();

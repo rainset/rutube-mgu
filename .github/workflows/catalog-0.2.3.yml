@@ -1,7 +1,7 @@
-name: RuTube 0.2.2
+name: RuTube 0.2.3
 on:
   push:
-    tags: [v0.2.2]
+    tags: [v0.2.3]
 
 permissions: {}
 
@@ -21,7 +21,7 @@ jobs:
           node native/rain-rutube-d/test/test_rutube.js
           node kit/tools/test_ridetube.js --search-only
           node native/rain-rutube-d/test/test_ru_diagnostics.js
-          test "$(node -p "require('./apps/rain_rutube/app.json').version")" = 0.2.2
+          test "$(node -p "require('./apps/rain_rutube/app.json').version")" = 0.2.3
           test "$(node -p "require('./native/rain-rutube-d/component.json').version")" = 0.2.1
           test "$(node -p "require('./native/rain-rutube-d/ytd').VERSION")" = 0.2.1
           sudo apt-get update -qq
@@ -49,27 +49,33 @@ jobs:
         run: |
 
           cat >dist/notes.md <<'EOF'
-          Обновите оба компонента в MGU Store — RuTube 0.2.2 и RuTube service 0.2.1. Источник `rainset/rutube-mgu`, режим **Releases**.
+          В MGU Store обновите RuTube до 0.2.3. Если RuTube service 0.2.1 уже установлен, его обновлять не нужно. Источник `rainset/rutube-mgu`, режим **Releases**.
 
-          Открытый раздел сохраняется при переподключении. Обновлены настройки воспроизведения. В записях сервис пропускает начальные вставки с парными метками CUE-OUT и CUE-IN.
+          Кнопки «Только звук» и «Пауза» теперь находятся под «Выкл» в настройках видео в движении. Приложение сохраняет выбор и учитывает его только пока кнопки видны.
 
           Экспериментальная сборка для iDrive 7. Служба работает с правами root. Работа на автомобиле пока не проверена. Оставьте видео в движении выключенным. При включённой опции автопауза и скрытие изображения при потере сигнала скорости могут не сработать.
 
-          [Исходники](https://github.com/rainset/rutube-mgu/tree/v0.2.2)
+          [Исходники](https://github.com/rainset/rutube-mgu/tree/v0.2.3)
           EOF
-          cd dist/release-0.2.2
+          cd dist/release-0.2.3
           gh release download catalog --pattern catalog.json --pattern rain_rutube.png --dir check
           cmp rain_rutube.png check/rain_rutube.png
-          tar -xOf rain_rutube@0.2.2.tgz package/rhmiData/variantGroups/Common/images/rain_rutube_icon.png | cmp - ../../apps/rain_rutube/icon.png
+          tar -xOf rain_rutube@0.2.3.tgz package/rhmiData/variantGroups/Common/images/rain_rutube_icon.png | cmp - ../../apps/rain_rutube/icon.png
           jq -e --slurpfile old check/catalog.json '
             (.components[] | select(.id == "jap-node22").artifact) == ($old[0].components[] | select(.id == "jap-node22").artifact)
-            and any(.components[]; .id == "rain_rutube" and .version == "0.2.2" and .requires["rain-rutube-d"] == "0.2.1")
+            and any(.components[]; .id == "rain_rutube" and .version == "0.2.3" and .requires["rain-rutube-d"] == "0.2.1")
             and any(.components[]; .id == "rain-rutube-d" and .version == "0.2.1")
           ' catalog.json
           tar -xOf rain-rutube-d@0.2.1.tgz files/rutube-core | cmp - ../../native/rain-rutube-d/rust/target/x86_64-unknown-linux-musl/release/rutube-core
-          gh release upload catalog rain_rutube@0.2.2.tgz rain-rutube-d@0.2.1.tgz --clobber
-          gh release download catalog --pattern 'rain_rutube@0.2.2.tgz' --pattern 'rain-rutube-d@0.2.1.tgz' --dir check
-          cmp rain_rutube@0.2.2.tgz check/rain_rutube@0.2.2.tgz
-          cmp rain-rutube-d@0.2.1.tgz check/rain-rutube-d@0.2.1.tgz
+          # Заменяем только приложение, сохраняя опубликованные пакеты зависимостей.
+          jq -e --slurpfile new catalog.json '
+            select(any(.components[]; .id == "rain-rutube-d" and .version == "0.2.1"))
+            | select(any(.components[]; .id == "rain_rutube" and .version == "0.2.2"))
+            | (.components[] | select(.id == "rain_rutube")) = ($new[0].components[] | select(.id == "rain_rutube"))
+          ' check/catalog.json > next.json
+          mv next.json catalog.json
+          gh release upload catalog rain_rutube@0.2.3.tgz --clobber
+          gh release download catalog --pattern 'rain_rutube@0.2.3.tgz' --dir check
+          cmp rain_rutube@0.2.3.tgz check/rain_rutube@0.2.3.tgz
           gh release upload catalog catalog.json --clobber
-          gh release edit catalog --title 'RuTube 0.2.2 · Экспериментальная сборка для iDrive 7' --notes-file ../notes.md
+          gh release edit catalog --title 'RuTube 0.2.3 · Экспериментальная сборка для iDrive 7' --notes-file ../notes.md

@@ -2,7 +2,7 @@
   "id": "rain_rutube",
   "title": "RuTube",
   "description": "Неофициальный клиент RUTUBE для BMW MGU с iDrive 7. Экспериментальная версия для проверки на стоянке.",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "license": "GPL-3.0-or-later",
   "vendor": "custom",
   "loggingId": "RRT1",
@@ -250,14 +250,14 @@
       "default": false
     },
     {
-      "key": "pause_on_move",
-      "label": "Пауза при начале движения",
+      "key": "video_driving",
+      "label": "Видео в движении — на свой риск, только для пассажира в машине, закодированной на видео в движении",
       "type": "bool",
       "default": false
     },
     {
-      "key": "video_driving",
-      "label": "Видео в движении — на свой риск, только для пассажира в машине, закодированной на видео в движении",
+      "key": "pause_on_move",
+      "label": "Пауза вместо звука без изображения",
       "type": "bool",
       "default": false
     },

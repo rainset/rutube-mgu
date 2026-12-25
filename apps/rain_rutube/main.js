@@ -91,7 +91,12 @@ mgu.run({
         // (noVideo) is the driving check unless the "Видео в движении" setting turns it off; typing
         // stays parked-only either way.
         const driving = () => parked.moving() || parked.speed() !== 0;
-        const noVideo = () => settings.get('video_driving') !== true && driving();
+        const showAudioOptions = () => settings.get('video_driving') !== true;
+        const noVideo = () => showAudioOptions() && driving();
+        const updateAudioOptions = () => {
+            if (ui.visible) ui.visible('SET_PAUSE_ON_MOVE', showAudioOptions());
+        };
+        updateAudioOptions();
 
         /* ---------- the daemon ---------- */
         const ctl = new Ctl(process.env.MGU_YT_SOCKET || SOCKET, log);
@@ -787,12 +792,12 @@ mgu.run({
         const gpu = () => (ctx.display && ctx.display.gpu && ctx.display.gpu.native ? ctx.display.gpu : null);
         let wasStopped = false;
         function sync() {
-            const stopped = !noVideo();
-            if (wasStopped && !stopped && settings.get('pause_on_move') === true &&
+            const stopped = !driving();
+            if (wasStopped && !stopped && showAudioOptions() && settings.get('pause_on_move') === true &&
                 (model.state === 'playing' || model.state === 'preparing')) model.send({ cmd: 'pause' });
             wasStopped = stopped;
             const shown = ui.isVisible('VIEW') && (!ui.hasFocus || ui.hasFocus('VIEW'));
-            const want = mode === 'player' && shown && stopped;
+            const want = mode === 'player' && shown && !noVideo();
             model.setWantVideo(want);
             // the file ytdec writes; a new one (ytdec restarted) is named to the renderer again
             let cur = null;
@@ -1259,20 +1264,38 @@ mgu.run({
             focus: () => focusKey, get X0() { return X0; }, get TOP() { return TOP; } });
         PAGES.settings = function (cv) {
             const right = W - 28, left = X0 + 620, top = TOP + 70;
+            const expanded = showAudioOptions();
+            const batteryRow = expanded ? 5 : 4;
             const pitch = Math.min(100, Math.floor((H + (cv.own ? cv.extra : 0) - top - 8) / 6));
             cv.text('Настройки', X0, TOP + 42, 34, C.text, LITB);
             cv.text('RuTube ' + APP_VERSION, right, TOP + 40, 22, C.dim, { literal: true, align: 'right' });
             function row(index, key, title, hint, options, fallback, apply) {
                 const y = top + index * pitch, cy = y + Math.floor(pitch / 2);
                 const value = settings.get(key), selected = value === undefined ? fallback : value;
-                cv.text(title, X0, cy - 3, 25, C.text, LITB);
-                cv.text(fit(cv, hint, 20, left - X0 - 16, LIT), X0, cy + 25, 20, C.dim, LIT);
-                const step = (right - left + 10) / options.length;
+                const nested = key === 'pause_on_move';
+                if (!nested) {
+                    cv.text(title, X0, cy - 3, 25, C.text, LITB);
+                    cv.text(fit(cv, hint, 20, left - X0 - 16, LIT), X0, cy + 25, 20, C.dim, LIT);
+                }
+                // Два варианта под «Выкл» совпадают с первыми двумя колонками аккумулятора.
+                const columns = nested ? 4 : options.length;
+                const step = (right - left + 10) / columns;
+                const half = nested ? 23 : 29, radius = nested ? 11 : 14;
+                if (nested) {
+                    const start = cy - pitch + 29, end = cy - half;
+                    const fork = Math.floor((start + end) / 2), line = '#536175';
+                    const x = Math.round(left + (step - 10) / 2), span = Math.round(step);
+                    cv.fillRect(Math.round(left + step - 5) - 1, start, 2, fork - start, line);
+                    cv.fillRect(x - 1, fork, span + 2, 2, line);
+                    cv.fillRect(x - 1, fork, 2, end - fork, line);
+                    cv.fillRect(x + span - 1, fork, 2, end - fork, line);
+                }
                 options.forEach(([v, label], i) => {
                     const x = Math.round(left + step * i), w = Math.floor(step - 10);
                     const id = 'pref:' + key + ':' + v, on = v === selected;
-                    cv.roundRect(x, cy - 29, w, 58, 14, on ? '#394557' : C.card);
-                    if (focusKey === id) cv.strokeRoundRect(x, cy - 29, w, 58, 14, 3, C.text);
+                    const bg = nested ? (on ? '#293747' : '#1c2028') : (on ? '#394557' : C.card);
+                    cv.roundRect(x, cy - half, w, half * 2, radius, bg);
+                    if (focusKey === id) cv.strokeRoundRect(x, cy - half, w, half * 2, radius, 3, C.text);
                     cv.text(label, x + w / 2, cy + 8, 23, on ? C.cyan : C.text, { literal: true, font: 'bold', align: 'center' });
                     if (cv.own) cv.target(x, cy - 29, w, 58, () => {
                         if (settings.get(key) === v) return;
@@ -1281,7 +1304,7 @@ mgu.run({
                         changed();
                     }, id, 14);
                 });
-                if (index < 5) cv.fillRect(X0, y + pitch, right - X0, 1, '#282c37');
+                if (index < batteryRow && !(expanded && key === 'video_driving')) cv.fillRect(X0, y + pitch, right - X0, 1, '#282c37');
             }
             row(0, 'quality', 'Качество видео', 'В режиме «Авто» качество зависит от скорости сети',
                 QUALITIES.map(q => [q, q === 'auto' ? 'Авто' : q + 'p']), 'auto', q => model.quality(q));
@@ -1289,11 +1312,11 @@ mgu.run({
                 [[false, 'Вписать'], [true, 'Заполнить']], false, on => model.fill(on));
             row(2, 'repeat', 'Повтор ролика', 'Не применяется к прямым эфирам',
                 [[false, 'Выкл'], [true, 'Вкл']], false, on => model.loop(on));
-            row(3, 'pause_on_move', 'При начале движения', 'Изображение доступно только на стоянке',
-                [[false, 'Только звук'], [true, 'Пауза']], false);
-            row(4, 'video_driving', 'Видео в движении', 'Показывать видео и в движении',
+            row(3, 'video_driving', 'Видео в движении', expanded ? 'Изображение скрывается при движении' : 'Только для пассажира',
                 [[false, 'Выкл'], [true, 'Вкл']], false);
-            row(5, 'battery', 'Аккумулятор 12 В', 'Пауза на стоянке, если заряд ниже порога',
+            if (expanded) row(4, 'pause_on_move', null, null,
+                [[false, 'Только звук'], [true, 'Пауза']], false);
+            row(batteryRow, 'battery', 'Аккумулятор 12 В', 'Пауза на стоянке, если заряд ниже порога',
                 [['60', '60 %'], ['65', '65 %'], ['70', '70 %'], ['0', 'Выкл']], '65');
         };
         PAGES.diagnostics = diag.draw;
@@ -2254,6 +2277,7 @@ mgu.run({
         }
         if (settings.onChange) settings.onChange((key) => {
             if (key === 'language') relang();
+            if (key === 'video_driving') { updateAudioOptions(); dirty = true; }
         });
         if (ctx.hmiLanguage) ctx.hmiLanguage(() => relang());   // the country follows the car in every mode
         log.info('RuTube app started');
